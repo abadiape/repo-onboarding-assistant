@@ -38,6 +38,7 @@ class Context:
         self, path: str, result: ParseResult, symbols: list[Symbol], by_id: dict[str, Symbol],
         children: dict[tuple[str, str], list[Symbol]],
         imports: list[tuple[Import, Relationship]],
+        framework_dependencies: set[str] | None = None,
     ) -> None:
         assert isinstance(result.syntax_tree, ast.Module)
         self.path, self.tree, self.lines = path, result.syntax_tree, result.source_lines
@@ -48,6 +49,7 @@ class Context:
         self.bindings: dict[str, dict[str, set[str]]] = defaultdict(lambda: defaultdict(set))
         self.imports = [(item, rel) for item, rel in imports if item.evidence.path == path]
         self.children = children
+        self.framework_dependencies = framework_dependencies or set()
         for symbol in symbols:
             if symbol.kind in {"class", "function", "method"}:
                 self.bindings[symbol.parent_symbol_id or ""][symbol.qualified_name.rsplit(".", 1)[-1]].add(symbol.id)
@@ -231,32 +233,6 @@ class DecoratorResolver:
         return result
 
 
-class RegistrationResolver:
-    def resolve(self, contexts: list[Context]) -> list[Relationship]:
-        result = []
-        for context in contexts:
-            for node in ast.walk(context.tree):
-                if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
-                    continue
-                if not _static_reference(node.func.value):
-                    continue
-                receiver = _expression(node.func.value)
-                if node.func.attr not in {"register", "add", "include_router"} or not receiver:
-                    continue
-                name = receiver.rsplit(".", 1)[-1].lower()
-                if not any(name == part or name.endswith("_" + part) for part in ("registry", "container", "router")):
-                    continue
-                for argument in node.args:
-                    if not _static_reference(argument):
-                        continue
-                    scope = context.scope[node]
-                    result.append(Relationship(
-                        context.resolve(node.func.value, scope), context.resolve(argument, scope),
-                        "REGISTERS", 0.8, True, [context.evidence(node, "python-ast-registration")],
-                    ))
-        return result
-
-
 class ExportResolver:
     def resolve(self, contexts: list[Context]) -> list[Relationship]:
         result = []
@@ -378,6 +354,8 @@ class TestResolver:
 def resolve_relationships(
     symbols: list[Symbol], parsed: list[tuple[str, ParseResult]],
     imports: list[tuple[Import, Relationship]],
+    framework_resolution: dict[str, object] | None = None,
+    framework_dependencies: set[str] | None = None,
 ) -> list[Relationship]:
     by_id = {symbol.id: symbol for symbol in symbols}
     by_path: dict[str, list[Symbol]] = defaultdict(list)
@@ -390,11 +368,26 @@ def resolve_relationships(
     for item in imports:
         imports_by_path[item[0].evidence.path].append(item)
     contexts = [
-        Context(path, result, by_path[path], by_id, children, imports_by_path[path])
+        Context(
+            path, result, by_path[path], by_id, children, imports_by_path[path],
+            framework_dependencies,
+        )
         for path, result in parsed if isinstance(result.syntax_tree, ast.Module)
         and any(symbol.kind == "module" and symbol.language == "Python" for symbol in result.symbols)
     ]
     resolvers: tuple[RelationshipResolver, ...] = (
-        InheritanceResolver(), DecoratorResolver(), RegistrationResolver(), TestResolver(), ExportResolver(),
+        InheritanceResolver(), DecoratorResolver(), TestResolver(), ExportResolver(),
     )
-    return [relationship for resolver in resolvers for relationship in resolver.resolve(contexts)]
+    relationships = [
+        relationship for resolver in resolvers for relationship in resolver.resolve(contexts)
+    ]
+    from analyzers.ast.frameworks import FrameworkResolverRegistry, summarize_framework_resolution
+
+    registry = FrameworkResolverRegistry()
+    framework_relationships = registry.resolve(contexts)
+    relationships.extend(framework_relationships)
+    if framework_resolution is not None:
+        framework_resolution.update(
+            summarize_framework_resolution(contexts, framework_relationships, registry)
+        )
+    return relationships

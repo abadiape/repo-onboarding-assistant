@@ -177,6 +177,62 @@ def _render_areas(architecture: ArchitectureModel | None) -> str:
     )
 
 
+def _render_framework_relationships(model: RepositoryModel) -> str:
+    resolution = model.framework_resolution
+    frameworks = resolution.get("frameworks", {})
+    if not frameworks:
+        return '<p class="empty">No supported framework or registration declarations detected.</p>'
+    cards = []
+    for framework, summary in frameworks.items():
+        relationships = sorted(
+            (
+                item for item in model.relationships
+                if item.framework_metadata.get("framework") == framework
+            ),
+            key=lambda item: (
+                0 if (
+                    item.source_id.startswith("unresolved:")
+                    or item.target_id.startswith("unresolved:")
+                    or item.framework_metadata.get("resolution_status") in {"unresolved", "ambiguous"}
+                    or item.framework_metadata.get("receiver_resolution_status") == "ambiguous"
+                ) else 1,
+                item.relationship_type, item.source_id, item.target_id,
+                item.evidence[0].path if item.evidence else "",
+                item.evidence[0].line if item.evidence else 0,
+            ),
+        )
+        examples = []
+        for item in relationships[:3]:
+            evidence = item.evidence[0] if item.evidence else None
+            location = f"{evidence.path}:{evidence.line}" if evidence else "location unavailable"
+            examples.append(
+                f"<li><strong>{_escape(item.relationship_type)}</strong>: "
+                f"{_escape(item.source_id)} → {_escape(item.target_id)} "
+                f"({_escape(location)})</li>"
+            )
+        cards.append(
+            "<article>"
+            f"<h3>{_escape(framework.title())} — {_escape(summary.get('relationship_count', 0))} relationships</h3>"
+            f"<p>Signals: {_escape(', '.join(summary.get('detection_signals', [])) or 'static convention')}</p>"
+            f"<p>Unresolved: {_escape(summary.get('unresolved_count', 0))}</p>"
+            f"<p>Ambiguous: {_escape(summary.get('ambiguous_count', 0))}</p>"
+            f"<p>Partial: {_escape(summary.get('partial_count', 0))}</p>"
+            + ("<ul>" + "".join(examples) + "</ul>" if examples else
+               '<p class="empty">Signals detected; no supported declarations found.</p>')
+            + "</article>"
+        )
+    if resolution.get("detected_conventions"):
+        cards.append(
+            "<p>Detected conventions: "
+            + _escape(", ".join(resolution["detected_conventions"])) + ".</p>"
+        )
+    return (
+        "<div>" + "".join(cards)
+        + '<p><a href="knowledge_hub.html#framework-relationships">Explore framework relationship evidence in the Knowledge Hub</a></p>'
+        + "</div>"
+    )
+
+
 def render_dashboard_html(
     model: RepositoryModel,
     insights: OnboardingInsights,
@@ -294,7 +350,7 @@ def render_dashboard_html(
     <a href="#components">Primary Components</a><a href="#diagrams">Diagrams</a>
     <a href="#learning-path">Learning Path</a>
     <a href="#languages">Languages</a><a href="#frameworks">Frameworks</a>
-    <a href="#dependencies">Dependencies</a>
+    <a href="#framework-relationships">Framework Relationships</a><a href="#dependencies">Dependencies</a>
   </nav>
   <main>
     <section id="overview">
@@ -326,6 +382,11 @@ def render_dashboard_html(
     <section id="frameworks">
       <h2>Frameworks</h2>
       {_chips(model.frameworks, "No frameworks detected.")}
+    </section>
+    <section id="framework-relationships">
+      <h2>Static Framework Relationships</h2>
+      <p>Bounded source declarations only; not evidence of runtime activation or a call graph.</p>
+      {_render_framework_relationships(model)}
     </section>
     <section id="dependencies">
       <h2>Dependencies</h2>

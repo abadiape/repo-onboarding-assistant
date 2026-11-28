@@ -64,6 +64,7 @@ class RepositoryModel:
     api_inventory: dict[str, Any] = field(default_factory=dict)
     symbols: list[Symbol] = field(default_factory=list)
     relationships: list[Relationship] = field(default_factory=list)
+    framework_resolution: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
