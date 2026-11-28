@@ -9,6 +9,26 @@ from analyzers.repository_scan import scan_repository
 from models.models import Dependency, RepositoryModel
 
 
+def test_readme_summary_skips_html_header_markup(tmp_path):
+    (tmp_path / "README.md").write_text(
+        '<div align="center">\n'
+        "  <picture>\n"
+        '    <source srcset="logo-dark.svg">\n'
+        '    <img alt="project logo" src="logo.svg">\n'
+        "  </picture>\n"
+        "</div>\n"
+        "\n"
+        '<div align="center">\n'
+        "  <strong>Commerce that works with your language and stack</strong>\n"
+        "</div>\n",
+        encoding="utf-8",
+    )
+
+    inventory = scan_repository(tmp_path)
+
+    assert inventory.readme_summary == "Commerce that works with your language and stack"
+
+
 def test_openapi_size_limit_reports_skipped_candidate(tmp_path, monkeypatch):
     from analyzers import openapi_inventory
 

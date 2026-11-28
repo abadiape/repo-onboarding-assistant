@@ -46,109 +46,105 @@ to namespace-level groups. Counts are deduplicated by package name, not
 installation or version. Individual entries and group members remain available
 for drill-down; large lists are summarized.
 
-### Python AST and Framework Relationships
+### Python AST and Framework/Convention Relationships
 
-The scanner parses inventoried Python files with the standard-library AST
-parser. It records modules, packages with `__init__.py`, classes, functions,
-methods, declarations, containment, imports, inheritance, interface-style
-implementations, decorators, static registrations, likely tests, and package
-exports in `RepositoryModel`. The framework resolver registry then interprets
-only selected, directly observable declarations and emits normalized
-relationships. Results are included in `repository_knowledge.json`; an
-identical `repository_symbols.json` is generated for compatibility. Locations
-use repository-relative paths, 1-based lines, and 0-based UTF-8 byte columns,
-as provided by Python's AST. Evidence includes the source line and resolver
-identifier. Parse and read failures are logged and do not stop the scan; a
-readable file with invalid syntax still has a module record.
+The scanner uses Python's standard-library AST parser to inventory modules,
+packages, classes, functions, methods, declarations, containment, imports,
+inheritance, interface implementations, decorators, static registrations,
+likely tests, and package exports. After general relationship resolution,
+the framework and convention resolver registry emits normalized relationships.
+The results appear in `repository_knowledge.json`, with an identical
+`repository_symbols.json` maintained for compatibility.
 
-Import statements are direct observations; local target resolution is
-best-effort based on unique names and is not runtime resolution. Imports
-without a unique matching local symbol use an `unresolved:python:` target ID
-followed by the observed import name, including relative dots. Such IDs do not
-refer to inventory symbols and may denote external imports, ambiguous names,
-or unresolved local names. Package names are derived from repository paths;
-unique suffix matching supports source-root layouts, but runtime search paths,
-cross-file re-export chains, and dynamically defined symbols are not inferred.
+Locations are repository-relative, with 1-based lines and 0-based UTF-8 byte
+columns from the AST. Evidence retains the source line and resolver identifier.
+Read or parse failures are logged without stopping the scan; invalid but
+readable syntax still produces a module record.
 
-Relationship resolution uses lexical declarations and imports, including
-aliases, without importing or executing analyzed project code. Framework
-signals come from static imports or declared dependency inventory; dependency
-presence alone does not prove that a framework is used. A class inheriting a
-locally identified `typing.Protocol`, `typing_extensions.Protocol`, or
-`abc.ABC` / `ABCMeta` base is labeled `IMPLEMENTS`; other bases remain `INHERITS`.
-`IMPLEMENTS` is an inference supported by both the inheritance and interface
-declarations, not proof of structural compatibility. Decorators retain their
-application location; decorator factories and computed bases remain unresolved
-because their return values are not evaluated. Unresolved decorator sources and other unresolved
-endpoints use `unresolved:python:` IDs. Registration detection is restricted to
-`register`, `add`, and `include_router` calls on receivers named `registry`,
-`container`, or `router` (or ending in those names after an underscore).
-These calls are static evidence, not proof of activation.
+AST extraction is lexical and never imports or executes analyzed code.
 
-Package exports are inferred from initializer imports and literal `__all__`
-lists; dynamic `__all__` and wildcard re-exports are not expanded. Test
-relationships are low-confidence name or local-reference associations, not
-proof that a symbol is exercised or covered. `direct_observation` distinguishes
-observed syntax from inferred interface, export, and test associations.
-Evidence and confidence should be reviewed before drawing conclusions.
+- Imports are direct observations. Local target resolution is unique-name
+  matching, not Python runtime resolution. Imports without a unique local
+  target use `unresolved:python:` plus the observed import name. Package names
+  come from repository paths; unique suffixes support source-root layouts, but
+  search paths, re-export chains, wildcard exports, and dynamic symbols are not
+  inferred.
+- A class inheriting a locally identified `typing.Protocol`,
+  `typing_extensions.Protocol`, `abc.ABC`, or `ABCMeta` base receives
+  `IMPLEMENTS`; other bases receive `INHERITS`. This interface inference does
+  not prove structural compatibility.
+- Decorator application locations are retained. Decorator factories and
+  computed bases remain unresolved. Unresolved decorator and relationship
+  endpoints use `unresolved:python:` IDs.
+- General static registration recognizes `register`, `add`, and
+  `include_router` calls on receivers named `registry`, `container`, or
+  `router`, or ending in those names after an underscore.
+- Package exports come from initializer imports and literal `__all__` lists.
+  Dynamic `__all__` and wildcard re-exports are not expanded. Test associations
+  from names or local references are low confidence and do not prove coverage.
+- `direct_observation` separates observed syntax from inferred interface,
+  export, test, and resolver associations. Review evidence and confidence
+  before drawing architectural or runtime conclusions.
 
-The bounded framework resolvers recognize:
+Applicability comes from static imports, declarations, and dependency
+inventory. Dependency presence alone does not establish framework usage.
+Static declarations do not prove runtime activation.
 
-- **FastAPI:** `FastAPI` and `APIRouter` objects assigned directly to names;
-  supported `get`, `post`, `put`, `patch`, `delete`, `options`, `head`, and
-  `api_route` decorators; direct `include_router` calls; and provider
-  expressions passed to imported `Depends`. Literal route paths and methods
-  are retained. Computed paths are recorded as partial declarations.
+**Supported resolvers**
+
+- **FastAPI:** directly assigned `FastAPI` and `APIRouter` objects;
+  `get`, `post`, `put`, `patch`, `delete`, `options`, `head`, and `api_route`
+  decorators; direct `include_router` calls; and imported `Depends`
+  providers. Literal routes and methods are retained; computed paths are
+  partial declarations.
 - **Flask:** directly assigned `Flask` and `Blueprint` objects, their
-  `route` decorators with literal paths and literal `methods`, and
-  `register_blueprint` calls.
-- **Django:** literal list/tuple `urlpatterns` containing imported `path` or
-  `re_path`, literal patterns, direct local function views, class-based views
-  accessed through `as_view`, literal-string or direct local-module `include`
-  targets, and literal `ROOT_URLCONF` references. A setting declaration does
-  not establish deployment activation. Dynamic URL lists and settings
-  evaluation are not followed.
-- **pytest:** imported `pytest.fixture` decorators, including literal fixture
-  aliases through `name=` and uniquely resolved imports with aliases; fixture
-  parameters consumed by test functions; and fixture-to-fixture parameters.
-  Literal `pytest.mark.parametrize` names and case counts are retained when
-  available. This is onboarding evidence, not coverage.
+  literal `route` decorators and methods, and direct `register_blueprint`
+  calls.
+- **Django:** literal list or tuple `urlpatterns`, imported `path` or
+  `re_path` calls, literal patterns, local function views, class views using
+  `as_view`, literal or local-module `include` targets, and literal
+  `ROOT_URLCONF` references. Dynamic URL lists and settings evaluation are
+  not followed.
+- **pytest:** imported `pytest.fixture` decorators and aliases, fixture
+  parameters, fixture dependencies, and literal `pytest.mark.parametrize`
+  names and case counts. These relationships aid test navigation, not coverage
+  assessment.
 - **Named static registrations:** `register`, `add`, and two-argument `bind`
-  calls on receivers explicitly named `registry`, `container`, `router`, or
-  `provider` (including underscore-suffixed names). Arbitrary calls and
-  dynamic registration arguments are not generalized.
+  calls on receivers named `registry`, `container`, `router`, or `provider`,
+  including names ending with those terms after an underscore.
 
-Additional framework resolvers can be registered in `FRAMEWORK_RESOLVERS`
-without changing the Python AST visitor. A resolver provides `framework`,
-`resolver_id`, `detect(contexts)`, and `resolve(contexts)`; its optional
-`detection_signals(contexts)` returns descriptive strings for the framework
-summary. Resolvers without this method remain supported and report no signals.
-Reuse existing relationship types to benefit from their existing architecture
-policies; new types may require separate policy decisions.
+**Resolver contract**
 
-Relationships use normalized types such as `DECLARES_ROUTE`, `HANDLES_ROUTE`,
-`INCLUDES_ROUTER`, `REGISTERS_COMPONENT`, `BINDS_IMPLEMENTATION`,
-`DEPENDS_ON_PROVIDER`, `USES_FIXTURE`, `PARAMETRIZES_TEST`, and
-`CONFIGURES_URLCONF`. Framework/convention, resolver, declaration, route,
-methods, receiver, token, and resolution metadata are retained on
-relationships. A local target is linked only when it resolves uniquely.
-Unresolved IDs use `unresolved:python:`; ambiguity is identified in metadata
-and never resolved by selecting an arbitrary candidate. Confidence is evidence
-strength, not a calibrated probability. These declarations do not establish
-activation, reachability, runtime order, deployment, or effective
-configuration.
+Additional resolvers are registered explicitly in `FRAMEWORK_RESOLVERS`; the
+registry has no plugin discovery. A resolver supplies `framework`,
+`resolver_id`, `detect(contexts)`, and `resolve(contexts)`. Its optional
+`detection_signals(contexts)` method provides summary text. Resolvers without
+it remain supported and report no signals.
 
-`repository_knowledge.json` and `repository_symbols.json` retain the unified
-relationship list, framework relationships grouped by normalized type,
-detected resolver summaries, and unresolved inventories. `knowledge_hub.json`
-contains a bounded summary; the Knowledge Hub shows up to five evidence-backed
-examples per framework, while the dashboard links to that detailed section.
-Architecture Discovery uses resolved route declarations as entry-point
-evidence and project-owned registration relationships conservatively. Fixture
-relationships are excluded from conceptual execution flows, and
-symbol-level framework edges are not added wholesale to architecture diagrams.
-Milestone 6C does not build a general call graph; call-graph exploration is a
-separate future Milestone 6D.
+Resolvers reuse normalized relationship types when semantics match:
+`DECLARES_ROUTE`, `HANDLES_ROUTE`, `INCLUDES_ROUTER`,
+`REGISTERS_COMPONENT`, `BINDS_IMPLEMENTATION`, `DEPENDS_ON_PROVIDER`,
+`USES_FIXTURE`, `PARAMETRIZES_TEST`, and `CONFIGURES_URLCONF`.
+Relationship records retain framework identity, resolver, declaration kind,
+route, methods, receiver, token, and resolution metadata. Local endpoints
+resolve only when unique; ambiguity is retained rather than selecting an
+arbitrary candidate.
+
+Confidence measures static evidence strength, not calibrated probability.
+Resolver relationships do not establish activation, reachability, runtime
+order, deployment, or effective configuration.
+
+`repository_knowledge.json` and `repository_symbols.json` contain the unified
+relationship inventory and resolver summaries. `knowledge_hub.json` provides
+a bounded summary. The Knowledge Hub shows up to five evidence-backed examples
+per resolver, while the dashboard gives a concise summary and links to it.
+
+Architecture Discovery uses resolved route declarations as possible entry-point
+evidence and project-owned registration relationships as supporting evidence.
+Fixture relationships are excluded from conceptual execution flows, and
+symbol-level resolver relationships are not added wholesale to diagrams.
+This milestone has no general call graph; arbitrary calls and runtime traces
+remain future work.
 
 ### Architecture Discovery
 
@@ -288,7 +284,7 @@ than a single scanner report:
 |---|---|
 | Repository, files, directories | Metadata, relative paths, file roles, languages, and detected patterns in `RepositoryModel` |
 | Dependencies | Manifest declarations and lockfile entries with source, scope, and category |
-| Symbols and source relationships | Python AST declarations, package containment, observed imports, and normalized framework relationships with source evidence in `RepositoryModel` |
+| Symbols and source relationships | Python AST declarations, package containment, observed imports, and normalized framework and convention relationships with source evidence in `RepositoryModel` |
 | Components and architecture | Components, subsystems, layers, responsibilities, locations, and inferred flows in `ArchitectureModel` |
 | Domains and capabilities | Inferred business domains, responsibilities, capabilities, and custom modules in `DomainDiscovery` |
 | Integrations | Architecture dependency and data-store signals, optional integrations, and inferred business integration boundaries |
@@ -352,7 +348,7 @@ By default, the skill writes to `outputs/`:
 | `summary.md` | Technologies, structure, reading suggestions, and documented setup and CI commands |
 | `learning_path.md` | Suggested sequence for becoming productive |
 | `repository_map.json` | Serialized `RepositoryModel`, including metadata, dependencies, directories, files, and detected patterns |
-| `repository_knowledge.json` | Symbols, unified relationships, framework-aware relationships grouped by type, resolver summaries, and unresolved declarations with source evidence |
+| `repository_knowledge.json` | Symbols, unified relationships, framework and convention relationships grouped by type, resolver summaries, and unresolved declarations with source evidence |
 | `repository_symbols.json` | Compatibility copy of `repository_knowledge.json` |
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
@@ -374,9 +370,9 @@ By default, the skill writes to `outputs/`:
 | `execution_flow.mmd` | Inferred conceptual flow or a labeled association path |
 | `subsystem_map.mmd` | Components grouped by architectural boundary |
 | `module_graph.mmd` | Optional diagram scoped to the area selected by `--module-graph` |
-| `knowledge_hub.json` | Structured aggregate used to generate the hub, including a bounded framework-relationship summary |
-| `knowledge_hub.html` | Primary offline onboarding experience with framework relationships and source evidence |
-| `dashboard.html` | Standalone dashboard with a concise static framework summary, Knowledge Hub link, embedded Mermaid source, and learning-path content |
+| `knowledge_hub.json` | Structured aggregate used to generate the hub, including a bounded framework and convention relationship summary |
+| `knowledge_hub.html` | Primary offline onboarding experience with framework and convention relationships and source evidence |
+| `dashboard.html` | Standalone dashboard with a concise static resolver summary, Knowledge Hub link, embedded Mermaid source, and learning-path content |
 | `manifest.json` | Artifacts registered through the harness API |
 
 For non-business archetypes, several business-named Markdown files contain
@@ -443,7 +439,7 @@ or the running deployment.
   source file; unresolved imports are omitted. Configuration registration
   discovery recognizes provider/binding/registration sections in YAML, not
   full dependency-injection resolution.
-- **Framework AST support is intentionally narrow.** Python parsing is
+- **Python AST and resolver support is intentionally narrow.** Python parsing is
   standard-library only. Framework resolvers recognize only the declarations
   documented above and require import or declaration evidence. They do not
   evaluate factories, decorators, loops, dynamic collections, overrides,
@@ -489,8 +485,8 @@ Generating artifacts writes to the selected output directory.
 ## AST Analysis Roadmap
 
 Milestones 6A and 6B provide Python AST inventory and static relationship
-resolution. Milestone 6C adds the bounded framework-aware resolution described
-above. Milestone 6D remains future work for call-graph exploration. It is not
+resolution. Milestone 6C adds bounded framework and convention resolution
+described above. Milestone 6D remains future work for call-graph exploration. It is not
 implemented: current relationships do not represent arbitrary calls, execution
 order, reachability, or runtime traces.
 
