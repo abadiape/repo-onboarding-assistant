@@ -159,9 +159,16 @@ def _discover_relationships(
         "IMPORTS": "imports", "INHERITS": "AST inherits",
         "IMPLEMENTS": "AST implements", "DECORATES": "AST decorates",
         "REGISTERS": "AST registers", "EXPORTS": "AST exports",
+        "REGISTERS_COMPONENT": "framework registers",
+        "BINDS_IMPLEMENTATION": "framework binds",
+        "INCLUDES_ROUTER": "framework includes",
+        "DEPENDS_ON_PROVIDER": "framework depends",
+        "CONFIGURES_URLCONF": "framework configures",
     }
     for relationship in model.relationships:
         if relationship.relationship_type not in ast_types:
+            continue
+        if relationship.relationship_type == "DEPENDS_ON_PROVIDER" and relationship.framework_metadata.get("framework") != "fastapi":
             continue
         source = symbols_by_id.get(relationship.source_id)
         target = symbols_by_id.get(relationship.target_id)

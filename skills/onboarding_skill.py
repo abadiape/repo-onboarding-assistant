@@ -218,12 +218,51 @@ def run_onboarding(
         {
             "symbols": serialized_model["symbols"],
             "relationships": serialized_model["relationships"],
+            "framework_resolution": serialized_model["framework_resolution"],
+            "framework_relationships": [
+                item for item in serialized_model["relationships"]
+                if item["framework_metadata"].get("framework")
+            ],
+            "framework_relationships_by_type": {
+                kind: [
+                    item for item in serialized_model["relationships"]
+                    if item["framework_metadata"].get("framework")
+                    and item["relationship_type"] == kind
+                ]
+                for kind in sorted({
+                    item["relationship_type"] for item in serialized_model["relationships"]
+                    if item["framework_metadata"].get("framework")
+                })
+            },
+            "unresolved_framework_relationships": [
+                item for item in serialized_model["relationships"]
+                if item["framework_metadata"].get("framework")
+                and (
+                    item["source_id"].startswith("unresolved:")
+                    or item["target_id"].startswith("unresolved:")
+                    or item["framework_metadata"].get("resolution_status") in {"unresolved", "ambiguous"}
+                    or item["framework_metadata"].get("receiver_resolution_status") == "ambiguous"
+                )
+            ],
+            "partial_framework_relationships": [
+                item for item in serialized_model["relationships"]
+                if item["framework_metadata"].get("framework")
+                and item["framework_metadata"].get("resolution_status") == "partial"
+            ],
             **{
                 key: [item for item in serialized_model["relationships"] if item["relationship_type"] == kind]
                 for key, kind in (
                     ("imports", "IMPORTS"), ("inheritance", "INHERITS"),
                     ("implementations", "IMPLEMENTS"), ("decorators", "DECORATES"),
                     ("registrations", "REGISTERS"), ("tests", "TESTS"), ("exports", "EXPORTS"),
+                    ("framework_routes", "DECLARES_ROUTE"), ("framework_handlers", "HANDLES_ROUTE"),
+                    ("framework_inclusions", "INCLUDES_ROUTER"),
+                    ("framework_registrations", "REGISTERS_COMPONENT"),
+                    ("framework_bindings", "BINDS_IMPLEMENTATION"),
+                    ("framework_provider_dependencies", "DEPENDS_ON_PROVIDER"),
+                    ("framework_fixture_uses", "USES_FIXTURE"),
+                    ("framework_parameterized_tests", "PARAMETRIZES_TEST"),
+                    ("framework_urlconfig_settings", "CONFIGURES_URLCONF"),
                 )
             },
         },

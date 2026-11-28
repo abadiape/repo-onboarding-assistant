@@ -87,6 +87,41 @@ def build_knowledge_hub(
             "inspect their evidence in the visualizations."
         )
     symbols = {symbol.id: symbol for symbol in model.symbols}
+    framework_relationships: dict[str, Any] = {
+        "detected_frameworks": model.framework_resolution.get("detected_frameworks", []),
+        "detected_conventions": model.framework_resolution.get("detected_conventions", []),
+        "frameworks": {},
+    }
+    for framework, summary in model.framework_resolution.get("frameworks", {}).items():
+        matches = sorted(
+            (
+                item for item in model.relationships
+                if item.framework_metadata.get("framework") == framework
+            ),
+            key=lambda item: (
+                0 if (
+                    item.source_id.startswith("unresolved:")
+                    or item.target_id.startswith("unresolved:")
+                    or item.framework_metadata.get("resolution_status") in {"unresolved", "ambiguous"}
+                    or item.framework_metadata.get("receiver_resolution_status") == "ambiguous"
+                ) else 1,
+                item.relationship_type, item.source_id, item.target_id,
+                item.evidence[0].path if item.evidence else "",
+                item.evidence[0].line if item.evidence else 0,
+            ),
+        )
+        framework_relationships["frameworks"][framework] = {
+            **summary,
+            "items": [
+                {
+                    **asdict(item),
+                    "source_name": symbols[item.source_id].qualified_name if item.source_id in symbols else item.source_id,
+                    "target_name": symbols[item.target_id].qualified_name if item.target_id in symbols else item.target_id,
+                }
+                for item in matches[:5]
+            ],
+            "omitted": max(0, len(matches) - 5),
+        }
     symbol_relationships = {}
     for key, kind in (
         ("imports", "IMPORTS"), ("exports", "EXPORTS"), ("inheritance", "INHERITS"), ("implementations", "IMPLEMENTS"),
@@ -110,6 +145,7 @@ def build_knowledge_hub(
         "technical_topics": [asdict(item) for item in topics],
         "api_inventory": model.api_inventory,
         "symbol_relationships": symbol_relationships,
+        "framework_relationships": framework_relationships,
         "overview": {
             "repository_name": model.repository_name,
             "purpose": purpose,

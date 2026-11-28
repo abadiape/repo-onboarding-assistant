@@ -59,7 +59,24 @@ def _rank_components(
     source_paths = {file.path for file in model.files if file.kind == "source"}
     symbols = {symbol.id: symbol for symbol in model.symbols}
     for relation in model.relationships:
-        if relation.relationship_type not in {"EXPORTS", "REGISTERS", "TESTS"}:
+        if relation.relationship_type == "HANDLES_ROUTE":
+            handler = symbols.get(relation.source_id)
+            if handler and handler.path in source_paths:
+                component = _source_owner(handler.path, components)
+                if component:
+                    for evidence in relation.evidence:
+                        if evidence.path in source_paths:
+                            add(
+                                component, "entry_point",
+                                f"{evidence.path}:{evidence.line} (static framework route declaration)",
+                            )
+            continue
+        if relation.relationship_type == "DEPENDS_ON_PROVIDER" and relation.framework_metadata.get("framework") != "fastapi":
+            continue
+        if relation.relationship_type not in {
+            "EXPORTS", "REGISTERS", "TESTS", "REGISTERS_COMPONENT",
+            "BINDS_IMPLEMENTATION", "DEPENDS_ON_PROVIDER", "CONFIGURES_URLCONF",
+        }:
             continue
         target = symbols.get(relation.target_id)
         if target is None or target.path not in source_paths:

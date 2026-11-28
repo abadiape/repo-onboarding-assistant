@@ -35,3 +35,4 @@ class Relationship:
     confidence: float
     direct_observation: bool
     evidence: list[Evidence] = field(default_factory=list)
+    framework_metadata: dict[str, object] = field(default_factory=dict)

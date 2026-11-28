@@ -16,6 +16,8 @@ logger = logging.getLogger(__name__)
 
 def collect_symbols(
     root: Path, files: list[RepositoryFile], registry: ParserRegistry = DEFAULT_REGISTRY,
+    framework_resolution: dict[str, object] | None = None,
+    framework_dependencies: set[str] | None = None,
 ) -> tuple[list[Symbol], list[Relationship]]:
     symbols: list[Symbol] = []
     relationships: list[Relationship] = []
@@ -115,5 +117,7 @@ def collect_symbols(
         resolved_imports.append((item, relationship))
     from analyzers.ast.relationship_resolver import resolve_relationships
 
-    relationships.extend(resolve_relationships(symbols, parsed, resolved_imports))
+    relationships.extend(resolve_relationships(
+        symbols, parsed, resolved_imports, framework_resolution, framework_dependencies,
+    ))
     return symbols, relationships

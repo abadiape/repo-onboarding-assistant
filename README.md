@@ -46,19 +46,20 @@ to namespace-level groups. Counts are deduplicated by package name, not
 installation or version. Individual entries and group members remain available
 for drill-down; large lists are summarized.
 
-### AST Symbol Inventory
+### Python AST and Framework Relationships
 
 The scanner parses inventoried Python files with the standard-library AST
 parser. It records modules, packages with `__init__.py`, classes, functions,
 methods, declarations, containment, imports, inheritance, interface-style
 implementations, decorators, static registrations, likely tests, and package
-exports in `RepositoryModel` and
-`repository_knowledge.json`. An identical `repository_symbols.json` is also
-generated for compatibility. Locations use repository-relative paths, 1-based
-lines, and 0-based UTF-8 byte columns, as provided by Python's AST. Evidence
-includes the source line and detector. Parse and read failures are logged and
-do not stop the scan; a readable file with invalid syntax still has a module
-record.
+exports in `RepositoryModel`. The framework resolver registry then interprets
+only selected, directly observable declarations and emits normalized
+relationships. Results are included in `repository_knowledge.json`; an
+identical `repository_symbols.json` is generated for compatibility. Locations
+use repository-relative paths, 1-based lines, and 0-based UTF-8 byte columns,
+as provided by Python's AST. Evidence includes the source line and resolver
+identifier. Parse and read failures are logged and do not stop the scan; a
+readable file with invalid syntax still has a module record.
 
 Import statements are direct observations; local target resolution is
 best-effort based on unique names and is not runtime resolution. Imports
@@ -70,9 +71,11 @@ unique suffix matching supports source-root layouts, but runtime search paths,
 cross-file re-export chains, and dynamically defined symbols are not inferred.
 
 Relationship resolution uses lexical declarations and imports, including
-aliases, without executing the repository. A class inheriting a locally
-identified `typing.Protocol`, `typing_extensions.Protocol`, or `abc.ABC` /
-`ABCMeta` base is labeled `IMPLEMENTS`; other bases remain `INHERITS`.
+aliases, without importing or executing analyzed project code. Framework
+signals come from static imports or declared dependency inventory; dependency
+presence alone does not prove that a framework is used. A class inheriting a
+locally identified `typing.Protocol`, `typing_extensions.Protocol`, or
+`abc.ABC` / `ABCMeta` base is labeled `IMPLEMENTS`; other bases remain `INHERITS`.
 `IMPLEMENTS` is an inference supported by both the inheritance and interface
 declarations, not proof of structural compatibility. Decorators retain their
 application location; decorator factories and computed bases remain unresolved
@@ -88,9 +91,64 @@ relationships are low-confidence name or local-reference associations, not
 proof that a symbol is exercised or covered. `direct_observation` distinguishes
 observed syntax from inferred interface, export, and test associations.
 Evidence and confidence should be reviewed before drawing conclusions.
-The symbols artifact retains the unified relationships list and also groups
-imports, inheritance, implementations, decorators, registrations, tests,
-and exports by type.
+
+The bounded framework resolvers recognize:
+
+- **FastAPI:** `FastAPI` and `APIRouter` objects assigned directly to names;
+  supported `get`, `post`, `put`, `patch`, `delete`, `options`, `head`, and
+  `api_route` decorators; direct `include_router` calls; and provider
+  expressions passed to imported `Depends`. Literal route paths and methods
+  are retained. Computed paths are recorded as partial declarations.
+- **Flask:** directly assigned `Flask` and `Blueprint` objects, their
+  `route` decorators with literal paths and literal `methods`, and
+  `register_blueprint` calls.
+- **Django:** literal list/tuple `urlpatterns` containing imported `path` or
+  `re_path`, literal patterns, direct local function views, class-based views
+  accessed through `as_view`, literal-string or direct local-module `include`
+  targets, and literal `ROOT_URLCONF` references. A setting declaration does
+  not establish deployment activation. Dynamic URL lists and settings
+  evaluation are not followed.
+- **pytest:** imported `pytest.fixture` decorators, including literal fixture
+  aliases through `name=` and uniquely resolved imports with aliases; fixture
+  parameters consumed by test functions; and fixture-to-fixture parameters.
+  Literal `pytest.mark.parametrize` names and case counts are retained when
+  available. This is onboarding evidence, not coverage.
+- **Named static registrations:** `register`, `add`, and two-argument `bind`
+  calls on receivers explicitly named `registry`, `container`, `router`, or
+  `provider` (including underscore-suffixed names). Arbitrary calls and
+  dynamic registration arguments are not generalized.
+
+Additional framework resolvers can be registered in `FRAMEWORK_RESOLVERS`
+without changing the Python AST visitor. A resolver provides `framework`,
+`resolver_id`, `detect(contexts)`, and `resolve(contexts)`; its optional
+`detection_signals(contexts)` returns descriptive strings for the framework
+summary. Resolvers without this method remain supported and report no signals.
+Reuse existing relationship types to benefit from their existing architecture
+policies; new types may require separate policy decisions.
+
+Relationships use normalized types such as `DECLARES_ROUTE`, `HANDLES_ROUTE`,
+`INCLUDES_ROUTER`, `REGISTERS_COMPONENT`, `BINDS_IMPLEMENTATION`,
+`DEPENDS_ON_PROVIDER`, `USES_FIXTURE`, `PARAMETRIZES_TEST`, and
+`CONFIGURES_URLCONF`. Framework/convention, resolver, declaration, route,
+methods, receiver, token, and resolution metadata are retained on
+relationships. A local target is linked only when it resolves uniquely.
+Unresolved IDs use `unresolved:python:`; ambiguity is identified in metadata
+and never resolved by selecting an arbitrary candidate. Confidence is evidence
+strength, not a calibrated probability. These declarations do not establish
+activation, reachability, runtime order, deployment, or effective
+configuration.
+
+`repository_knowledge.json` and `repository_symbols.json` retain the unified
+relationship list, framework relationships grouped by normalized type,
+detected resolver summaries, and unresolved inventories. `knowledge_hub.json`
+contains a bounded summary; the Knowledge Hub shows up to five evidence-backed
+examples per framework, while the dashboard links to that detailed section.
+Architecture Discovery uses resolved route declarations as entry-point
+evidence and project-owned registration relationships conservatively. Fixture
+relationships are excluded from conceptual execution flows, and
+symbol-level framework edges are not added wholesale to architecture diagrams.
+Milestone 6C does not build a general call graph; call-graph exploration is a
+separate future Milestone 6D.
 
 ### Architecture Discovery
 
@@ -99,8 +157,9 @@ bounded source, README, documentation, and configuration evidence to infer
 components, responsibilities, relationships, subsystems, and supported
 architectural layers. It recognizes feature boundaries containing multiple
 layers and uniquely matched public modules. Resolved Python AST relationships
-add evidence alongside existing lexical discovery; new AST relationship types
-are excluded from conceptual execution paths. Diagrams focus on the repository's
+add evidence alongside existing lexical discovery; framework route declarations
+can support entry-point evidence, while fixture relationships and low-level
+framework details are excluded from conceptual execution paths. Diagrams focus on the repository's
 components and relationships, and their legends include available evidence.
 
 Components accumulate evidence across categories. Confidence measures support
@@ -229,7 +288,7 @@ than a single scanner report:
 |---|---|
 | Repository, files, directories | Metadata, relative paths, file roles, languages, and detected patterns in `RepositoryModel` |
 | Dependencies | Manifest declarations and lockfile entries with source, scope, and category |
-| Symbols and source relationships | Python AST declarations, package containment, and observed imports with source evidence in `RepositoryModel` |
+| Symbols and source relationships | Python AST declarations, package containment, observed imports, and normalized framework relationships with source evidence in `RepositoryModel` |
 | Components and architecture | Components, subsystems, layers, responsibilities, locations, and inferred flows in `ArchitectureModel` |
 | Domains and capabilities | Inferred business domains, responsibilities, capabilities, and custom modules in `DomainDiscovery` |
 | Integrations | Architecture dependency and data-store signals, optional integrations, and inferred business integration boundaries |
@@ -293,7 +352,7 @@ By default, the skill writes to `outputs/`:
 | `summary.md` | Technologies, structure, reading suggestions, and documented setup and CI commands |
 | `learning_path.md` | Suggested sequence for becoming productive |
 | `repository_map.json` | Serialized `RepositoryModel`, including metadata, dependencies, directories, files, and detected patterns |
-| `repository_knowledge.json` | Symbols, unified relationships, and relationship-type inventories with source evidence |
+| `repository_knowledge.json` | Symbols, unified relationships, framework-aware relationships grouped by type, resolver summaries, and unresolved declarations with source evidence |
 | `repository_symbols.json` | Compatibility copy of `repository_knowledge.json` |
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
@@ -315,9 +374,9 @@ By default, the skill writes to `outputs/`:
 | `execution_flow.mmd` | Inferred conceptual flow or a labeled association path |
 | `subsystem_map.mmd` | Components grouped by architectural boundary |
 | `module_graph.mmd` | Optional diagram scoped to the area selected by `--module-graph` |
-| `knowledge_hub.json` | Structured aggregate used to generate the hub |
-| `knowledge_hub.html` | Primary offline onboarding experience |
-| `dashboard.html` | Standalone dashboard with embedded Mermaid source, rendered diagrams, and learning-path content |
+| `knowledge_hub.json` | Structured aggregate used to generate the hub, including a bounded framework-relationship summary |
+| `knowledge_hub.html` | Primary offline onboarding experience with framework relationships and source evidence |
+| `dashboard.html` | Standalone dashboard with a concise static framework summary, Knowledge Hub link, embedded Mermaid source, and learning-path content |
 | `manifest.json` | Artifacts registered through the harness API |
 
 For non-business archetypes, several business-named Markdown files contain
@@ -377,13 +436,21 @@ or the running deployment.
 ## Current Limitations
 
 - **Evidence is bounded and lexical.** The architecture analyzer does not
-  build an AST or resolve calls. It uses best-effort lexical checks for
+  build a general call graph or resolve arbitrary calls. It uses best-effort lexical checks for
   imports/re-exports, type and class references, registrations,
   documentation, and configuration, combined with framework and layout
   conventions. Import edges require a unique match to a model-listed local
   source file; unresolved imports are omitted. Configuration registration
   discovery recognizes provider/binding/registration sections in YAML, not
   full dependency-injection resolution.
+- **Framework AST support is intentionally narrow.** Python parsing is
+  standard-library only. Framework resolvers recognize only the declarations
+  documented above and require import or declaration evidence. They do not
+  evaluate factories, decorators, loops, dynamic collections, overrides,
+  reflection, runtime registries, settings, environment-dependent inclusion,
+  generated code, or application-factory execution. A syntax declaration is
+  not proof of runtime activation or deployment. Framework packages need not
+  be installed, and are never imported by the analyzer.
 - **Sampling is incomplete.** Relationship evidence is sampled from at most
   120 model-listed files, up to 24 KB per file and 400 KB total. Root README
   and configuration, entry points, selected public APIs, and documentation
@@ -421,64 +488,27 @@ Generating artifacts writes to the selected output directory.
 
 ## AST Analysis Roadmap
 
-AST-based analysis is the next major architectural milestone. It is planned,
-not implemented: the existing architecture and PHP contract extraction use
-the methods described above.
-
-### Why AST Matters
-
-Language-aware syntax extraction can identify symbols and source spans more
-reliably than lexical matching, improve relationship discovery and
-architecture understanding, and provide reusable facts for future
-capabilities. It will complement the existing inventory and evidence-driven
-analysis rather than make inferred behavior automatically certain.
-
-### Planned Capabilities
-
-Language adapters can extract modules, classes, functions, interfaces, methods,
-imports, exports, routes, and configuration declarations where the language
-and parser support them. Python's standard-library `ast` module is a
-reasonable first adapter; other languages need appropriate parsers, compilers,
-or language-server integrations. Planned records include qualified names,
-kinds, file locations, and source spans.
-
-### Planned Relationship Types
-
-Planned relationships include imports, inheritance, interface implementation,
-registrations, calls, and test references. Resolution must handle aliases,
-conditional imports, and language-specific conventions; extracting syntax
-alone does not resolve every target. Future facts should retain their source
-and detector, distinguish observation from inference, and represent unresolved
-targets explicitly rather than inventing edges.
-
-Validation should use small fixture repositories and real projects, including
-import cycles, aliases, generated files, monorepos, and unsupported syntax.
-File cataloging, ignore behavior, bounded analysis, deterministic output,
-incremental indexing, and model versioning remain important as the knowledge
-model grows.
-
-### Expected Limitations
-
-Even with ASTs, reflection, dynamic imports, dependency injection, generated
-code, and runtime configuration can hide relationships. Optional, explicitly
-enabled runtime tracing or language-server indexes may eventually add
-evidence; they should not replace the default read-only behavior or be
-presented as currently available.
+Milestones 6A and 6B provide Python AST inventory and static relationship
+resolution. Milestone 6C adds the bounded framework-aware resolution described
+above. Milestone 6D remains future work for call-graph exploration. It is not
+implemented: current relationships do not represent arbitrary calls, execution
+order, reachability, or runtime traces.
 
 ## Future Enhancements
 
 ### AST Language Adapters
 
-Introduce language-aware adapters for Python, PHP, JavaScript, and TypeScript,
-with comparable entities, provenance, and documented language-specific
-limitations.
+Extend the existing Python AST adapter with PHP, JavaScript, and TypeScript
+adapters, with comparable entities, provenance, and documented
+language-specific limitations.
 
 ### Relationship Resolution
 
-Improve call graph resolution, dependency-injection analysis, and
-configuration linkage incrementally, preserving ambiguity and evidence rather
-than claiming a complete graph. Add evidence-based discovery of outbound API
-calls and additional API declaration sources as language adapters mature.
+Milestone 6D may explore bounded call-graph evidence, and later work may
+incrementally improve dependency-injection and configuration linkage while
+preserving ambiguity rather than claiming a complete graph. Add evidence-based
+discovery of outbound API calls and additional API declaration sources as
+language adapters mature.
 
 ### Additional Repository Intelligence
 

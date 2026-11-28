@@ -310,6 +310,72 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         'Unresolved names remain unresolved. Up to five examples per type are shown.</p>'
         '<div class="grid">' + "".join(relationship_cards) + '</div></div>'
     ) if relationship_cards else ""
+    framework_cards = []
+    framework_view = hub.get("framework_relationships", {})
+    detected = framework_view.get("detected_frameworks", [])
+    conventions = framework_view.get("detected_conventions", [])
+    for framework, group in framework_view.get("frameworks", {}).items():
+        rows = []
+        for item in group.get("items", []):
+            evidence = item["evidence"][0] if item.get("evidence") else None
+            metadata = item.get("framework_metadata", {})
+            facts = [
+                f'{key.replace("_", " ")}: {", ".join(value) if isinstance(value, list) else value}'
+                for key, value in metadata.items()
+                if key not in {"framework", "resolver_id", "declaration_kind", "resolution_status"}
+                and value not in (None, "", [])
+            ]
+            location = (
+                f'{evidence["path"]}:{evidence["line"]} ({evidence["detector"]})'
+                if evidence else "Source location unavailable"
+            )
+            status = metadata.get("resolution_status", "resolved")
+            observation = "observed declaration" if item.get("direct_observation") else "inferred"
+            rows.append(
+                '<li><strong>' + _e(item["relationship_type"]) + ':</strong> '
+                + _e(item["source_name"]) + ' → ' + _e(item["target_name"])
+                + f' <span>({_e(status)}, {_e(observation)}, confidence {_e(item["confidence"])})</span>'
+                + (f'<br>{_e("; ".join(str(value) for value in facts))}' if facts else "")
+                + f'<br><small>{_e(location)}</small></li>'
+            )
+        total = group.get("relationship_count", 0)
+        if not total:
+            body = '<p class="empty">Framework signals were detected, but no supported declarations were found.</p>'
+        elif rows:
+            body = '<ul>' + "".join(rows) + '</ul>'
+            if group.get("omitted", 0):
+                body += f'<p class="notice">{_e(group["omitted"])} additional relationships omitted from this summary.</p>'
+        else:
+            body = '<p class="empty">Relationships were found; details are not included in this bounded summary.</p>'
+        warnings = group.get("diagnostic_warnings", [])
+        if warnings:
+            body += '<p><strong>Static-analysis warnings</strong></p><ul>' + "".join(
+                f'<li>{_e(item.get("path", ""))}:{_e(item.get("line", ""))} '
+                f'{_e(item.get("message", ""))}</li>'
+                for item in warnings
+            ) + '</ul>'
+        framework_cards.append(
+            '<article class="card"><h3>' + _e(framework.title()) + f' ({_e(total)})</h3>'
+            + f'<p class="notice">Signals: {_e(", ".join(group.get("detection_signals", [])) or "static convention")}; '
+            f'Unresolved: {_e(group.get("unresolved_count", 0))}; '
+            f'Ambiguous: {_e(group.get("ambiguous_count", 0))}; '
+            f'Partial: {_e(group.get("partial_count", 0))}; '
+            f'resolvers: {_e(", ".join(group.get("resolver_ids", [])) or "none")}</p>'
+            + body + '</article>'
+        )
+    if framework_cards:
+        framework_body = '<div class="grid">' + "".join(framework_cards) + '</div>'
+    elif detected or conventions:
+        framework_body = '<p class="empty">Supported framework or convention signals were detected, but no supported relationships were found.</p>'
+    else:
+        framework_body = '<p class="empty">No supported framework or registration conventions were detected.</p>'
+    framework_section = (
+        '<section id="framework-relationships"><h2>Framework Relationships</h2>'
+        '<p class="notice">Static syntax and bounded convention evidence only; these findings do not establish runtime activation, reachability, deployment, or a call graph. '
+        'Unresolved endpoints remain explicit. Initial rendering is limited to five examples per framework.</p>'
+        + framework_body + '</section>'
+    )
+    framework_nav = '<a href="#framework-relationships">Framework Relationships</a>'
     diagrams = [_diagram(item, index, component_details) for index, item in enumerate(hub["visualizations"]) if item["edges"]]
     visual_nav = '<a href="#visualizations">Visualizations</a>' if diagrams else ""
     visual_section = '<section id="visualizations"><h2>Visualizations</h2><p class="notice">Offline SVG maps generated from structured findings. Associations are inferred.</p><div class="stack">' + "".join(diagrams) + '</div></section>' if diagrams else ""
@@ -331,6 +397,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             '<p class="notice">Path and name matches suggest investigation points, not verified responsibilities.</p>'
             + _list(architecture.get("observations", []), "") + '</div>'
         ) if architecture.get("observations") else "",
+        framework_nav=framework_nav, framework_section=framework_section,
         technologies=_e(", ".join(architecture["languages"] + architecture["frameworks"]) or "Not detected"),
         layers_section=layers_section, components_section=components_section, flow_section=flow_section,
         symbol_relationships_section=symbol_relationships_section,

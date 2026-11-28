@@ -122,5 +122,11 @@ def scan_repository(
             ),
         ),
     )
-    model.symbols, model.relationships = collect_symbols(root, model.files)
+    model.symbols, model.relationships = collect_symbols(
+        root, model.files, framework_resolution=model.framework_resolution,
+        framework_dependencies={
+            dependency.name.casefold().replace("_", "-")
+            for dependency in (*model.dependencies, *model.locked_dependencies)
+        },
+    )
     return enrich_repository_model(model, analyzers)
