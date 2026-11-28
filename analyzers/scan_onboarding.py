@@ -1,6 +1,8 @@
 """Scan onboarding."""
 from __future__ import annotations
 
+import html
+import re
 from pathlib import Path
 
 from analyzers.scan_io import _read_text
@@ -89,7 +91,20 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
             continue
         if stripped.startswith(("```", "~~~")):
             break
-        lines.append(stripped)
+        if stripped.lower().startswith(("<!--", "<picture", "<source", "<img", "<video")):
+            continue
+        plain = re.sub(r"<[^>]+>", "", html.unescape(stripped))
+        plain = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", plain)
+        plain = re.sub(r"\s+", " ", plain).strip()
+        if not plain or plain.startswith(("![", "<")):
+            continue
+        if re.search(r"<(?:div|span|br|a)\b", plain, re.IGNORECASE):
+            continue
+        lines.append(plain)
+        if len(lines) == 1:
+            # Prefer the first readable paragraph; do not combine HTML header,
+            # badges, navigation, or logo markup with repository prose.
+            continue
     return " ".join(lines)[:500]
 
 
