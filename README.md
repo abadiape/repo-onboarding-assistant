@@ -393,6 +393,12 @@ type, initially shows up to five examples per type, and allows additional
 relationships to be expanded in place with their source evidence and resolution
 metadata. Expanding entries reveals evidence already included in the offline
 document; it does not trigger additional analysis or network retrieval.
+Framework and convention findings include evidence scope: primary source, tests,
+test fixtures, examples, documentation, other, or a mixture. Fixture-only
+evidence is not proof that the product runs a framework. Scope describes
+provenance, not runtime activation, and does not change confidence or resolution;
+primary technology detection is a separate interpretation. Scope counts may
+overlap when one relationship has evidence in multiple scopes.
 
 The separate dashboard loads a pinned Mermaid.js release from jsDelivr to
 render its diagrams. Its HTML and Mermaid source are embedded; if the CDN is

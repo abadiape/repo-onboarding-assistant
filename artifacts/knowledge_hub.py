@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import quote
 
 from artifacts.knowledge_hub_data import build_knowledge_hub as build_knowledge_hub
+from artifacts.knowledge_hub_data import format_evidence_scope
 from models.repository_archetype import RepositoryArchetype
 
 
@@ -72,7 +73,7 @@ def _framework_relationship_groups(
                 )
             evidence_details = "".join(
                 '<br><small>' + _e(
-                    f'{evidence.get("path", "Source location unavailable")}:'
+                    f'{evidence.get("path") or "Source location unavailable"}:'
                     f'{evidence.get("line", "")}:{evidence.get("column", "")} '
                     f'({evidence.get("detector", "detector unavailable")})'
                 ) + '</small>'
@@ -431,6 +432,8 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             ) + '</ul>'
         framework_cards.append(
             '<article class="card"><h3>' + _e(framework.title()) + f' ({_e(total)})</h3>'
+            + (f'<p class="notice"><strong>Evidence scope:</strong> {_e(format_evidence_scope(group["scope_counts"]))}</p>'
+               if group.get("scope_counts") else "")
             + f'<p class="notice">Signals: {_e(", ".join(group.get("detection_signals", [])) or "static convention")}; '
             f'Unresolved: {_e(group.get("unresolved_count", 0))}; '
             f'Ambiguous: {_e(group.get("ambiguous_count", 0))}; '
@@ -446,7 +449,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         framework_body = '<p class="empty">No supported framework or registration conventions were detected.</p>'
     framework_section = (
         '<section id="framework-relationships"><h2>Framework Relationships</h2>'
-        '<p class="notice">Static syntax and bounded convention evidence only; these findings do not establish runtime activation, reachability, deployment, or a call graph. '
+        '<p class="notice">Evidence scope describes where declarations were found. Test-fixture or example evidence does not mean the analysed product runs that framework. '
+        'Scope counts may overlap when a relationship has evidence in multiple scopes.</p>'
+        '<p class="notice">Static syntax and bounded convention evidence only; these findings do not establish runtime activation, reachability, deployment, execution order, or a call graph. '
         'Unresolved endpoints remain explicit. Each relationship type initially shows up to five examples; additional evidence can be expanded in place.</p>'
         + framework_body + '</section>'
     )
