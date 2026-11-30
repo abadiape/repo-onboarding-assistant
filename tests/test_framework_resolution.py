@@ -157,6 +157,82 @@ def test_framework_resolvers_preserve_static_evidence_and_uncertainty():
     ]
 
 
+def test_flask_module_qualified_blueprint_registration(tmp_path):
+   (tmp_path / "application").mkdir(parents=True)
+   (tmp_path / "application" / "__init__.py").write_text(
+       "from flask import Flask\n"
+       "def create_app():\n"
+       "    app = Flask(__name__)\n"
+       "    from .home import home\n"
+       "    app.register_blueprint(home.home_blueprint)\n"
+       "    app.register_blueprint(home.missing_blueprint)\n"
+       "    app.register_blueprint(make_blueprint())\n"
+       "    return app\n",
+       encoding="utf-8",
+   )
+   (tmp_path / "application" / "home.py").write_text(
+       "from flask import Blueprint\n"
+       "home_blueprint = Blueprint(\"home\", __name__)\n"
+       "@home_blueprint.route(\"/\")\n"
+       "def home():\n"
+       "    return \"home\"\n",
+       encoding="utf-8",
+   )
+
+   model = scan_repository(tmp_path)
+   registrations = _framework_relations(model, "flask", "REGISTERS_COMPONENT")
+   resolved = [
+       item for item in registrations
+       if item.framework_metadata.get("observed_target") == "home.home_blueprint"
+   ]
+   assert len(resolved) == 1
+   assert resolved[0].target_id.startswith(
+       "python:framework-object:application/home.py:home_blueprint:"
+   )
+   assert resolved[0].framework_metadata["resolution_status"] == "resolved"
+   assert resolved[0].framework_metadata["receiver_resolution_status"] == "resolved"
+   assert resolved[0].framework_metadata["resolution_strategy"] == "local-module-alias-and-framework-object"
+   assert resolved[0].evidence[0].path == "application/__init__.py"
+
+   unresolved = {
+       item.framework_metadata.get("observed_target"): item
+       for item in registrations
+   }
+   assert unresolved["home.missing_blueprint"].target_id == "unresolved:python:home.missing_blueprint"
+   assert unresolved["home.missing_blueprint"].framework_metadata["resolution_status"] == "unresolved"
+   assert unresolved["make_blueprint"].target_id == "unresolved:python:make_blueprint"
+
+
+def test_flask_module_qualified_blueprint_is_ambiguous(tmp_path):
+   (tmp_path / "application").mkdir(parents=True)
+   (tmp_path / "application" / "__init__.py").write_text(
+       "from flask import Flask\n"
+       "def create_app():\n"
+       "    app = Flask(__name__)\n"
+       "    from .home import home\n"
+       "    app.register_blueprint(home.home_blueprint)\n",
+       encoding="utf-8",
+   )
+   (tmp_path / "application" / "home.py").write_text(
+       "from flask import Blueprint\n"
+       "home_blueprint = Blueprint(\"home\", __name__)\n"
+       "home_blueprint = Blueprint(\"home2\", __name__)\n",
+       encoding="utf-8",
+   )
+
+   model = scan_repository(tmp_path)
+   registrations = _framework_relations(model, "flask", "REGISTERS_COMPONENT")
+   registration = next(
+       item for item in registrations
+       if item.framework_metadata.get("observed_target") == "home.home_blueprint"
+   )
+   assert registration.target_id == "unresolved:python:home.home_blueprint"
+   assert registration.framework_metadata["resolution_status"] == "ambiguous"
+   candidate_ids = registration.framework_metadata["candidate_target_ids"]
+   assert candidate_ids == sorted(candidate_ids)
+   assert len(candidate_ids) == 2
+
+
 def test_framework_payload_ui_and_architecture_remain_bounded(tmp_path):
     model = scan_repository(FIXTURE)
     architecture = extract_architecture(model)
