@@ -366,8 +366,18 @@ are relative to that file.
 Run the tests with:
 
 ```bash
+python skills/onboarding_skill.py /path/to/repository
 pytest tests/ -v
 ```
+
+The mandatory call-graph integrity tests read `outputs/repository_symbols.json`
+and `outputs/call_graph.json`; generate them first, as `outputs/` is not
+tracked. To validate a different output directory without overwriting existing
+artifacts, run
+`CALL_GRAPH_ARTIFACT_DIR=/path/to/output pytest tests/integration/test_call_graph_integrity.py -v`.
+Add `-s` to display symbol, node, and edge counts. Missing artifacts fail the
+suite rather than silently skipping the integrity gate. Dangling edges are
+reported with caller, callee, file, and line for the first 20 failures.
 
 ## Generated Artifacts
 
