@@ -1,12 +1,16 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analyzers.business_insights import BusinessInsights
 from analyzers.domain_discovery import DomainDiscovery
 from analyzers.narrative_generation import BusinessNarrative, NarrativeWorkflow
+from analyzers.repository_scan import scan_repository
 from artifacts.knowledge_hub import build_knowledge_hub, render_knowledge_hub_html
+from artifacts.knowledge_hub_data import _evidence_scope
 from models.architecture_model import (
     ArchitectureComponent,
     ArchitectureModel,
@@ -293,3 +297,112 @@ def test_framework_relationship_empty_states_are_neutral():
     assert "Fastapi (0)" in detected_html
     assert "no supported declarations were found" in detected_html
     assert 'class="relationship-disclosure"' not in detected_html
+
+
+@pytest.mark.parametrize(("path", "scope", "label"), [
+    ("app/routes.py", "primary_source", "Primary source only"),
+    ("test_routes.py", "test", "Tests only"),
+    ("tests/test_routes.py", "test", "Tests only"),
+    ("tests/fixtures/framework_repo/routes.py", "test_fixture", "Test fixtures only"),
+    ("examples/routes.py", "example", "Examples only"),
+    ("samples/routes.py", "example", "Examples only"),
+    ("docs/routes.py", "documentation", "Documentation only"),
+])
+def test_framework_scope_from_actual_declarations(tmp_path, path, scope, label):
+    source = tmp_path / path
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text(
+        'from fastapi import FastAPI\napp = FastAPI()\n'
+        '@app.get("/health")\ndef health():\n    pass\n',
+        encoding="utf-8",
+    )
+    model = scan_repository(tmp_path)
+    hub = build_knowledge_hub(
+        model, ArchitectureModel(system_name="example", system_type="application", description=""),
+        DomainDiscovery(), BusinessInsights(),
+        BusinessNarrative(system_name="example", system_purpose="Example"), [],
+    )
+    group = hub["framework_relationships"]["frameworks"]["fastapi"]
+    assert group["relationship_count"] > 0
+    assert group["scope_counts"] == {scope: group["relationship_count"]}
+    assert "FastAPI" not in model.frameworks
+    html = render_knowledge_hub_html(hub)
+    assert f"Evidence scope:</strong> {label}" in html
+    assert "Test-fixture or example evidence does not mean" in html
+    assert "runtime activation, reachability, deployment, execution order, or a call graph" in html
+    assert path in html
+
+
+@pytest.mark.parametrize(("path", "scope"), [
+    ("tests/fixtures/a.py", "test_fixture"),
+    ("tests/test_fixtures.py", "test"),
+    ("app/fixtures/seed.py", "other"),
+    ("docs/conf.py", "documentation"),
+    ("vendor/tests/fixtures/a.py", "other"),
+    ("build/tests/a.py", "other"),
+    ("config/app.py", "other"),
+    ("", "other"),
+    ("../src/app.py", "other"),
+    ("/src/app.py", "other"),
+])
+def test_evidence_scope_mapping_is_conservative(path, scope):
+    assert _evidence_scope(path) == scope
+
+
+def test_mixed_and_missing_evidence_are_counted_without_duplicate_relationships():
+    hub = _framework_hub({"fastapi": {"DECLARES_ROUTE": 4}})
+    group = hub["framework_relationships"]["frameworks"]["fastapi"]
+    relations = [
+        Relationship(
+            source_id=item["source_id"], target_id=item["target_id"],
+            relationship_type=item["relationship_type"], confidence=item["confidence"],
+            direct_observation=item["direct_observation"], framework_metadata=item["framework_metadata"],
+            evidence=[Evidence(**evidence) for evidence in item["evidence"]],
+        )
+        for item in group["items"]
+    ]
+    relations[0].evidence.extend([
+        Evidence("tests/fixtures/app.py", 1, 0, "route", "test"),
+        Evidence("tests/fixtures/other.py", 1, 0, "route", "test"),
+    ])
+    relations[1].evidence = [Evidence("tests/fixtures/app.py", 1, 0, "route", "test")]
+    relations[2].evidence = [Evidence("", 1, 0, "", "test")]
+    relations[3].evidence = []
+    model = RepositoryModel(
+        repository_name="mixed", relationships=relations,
+        framework_resolution={"frameworks": {"fastapi": {"relationship_count": 4}}},
+    )
+    hub = build_knowledge_hub(
+        model, ArchitectureModel(system_name="mixed", system_type="application", description=""),
+        DomainDiscovery(), BusinessInsights(),
+        BusinessNarrative(system_name="mixed", system_purpose="Example"), [],
+    )
+    group = hub["framework_relationships"]["frameworks"]["fastapi"]
+    assert group["scope_counts"] == {"primary_source": 1, "test_fixture": 2, "other": 2}
+    assert len(group["items"]) == 4
+    html = render_knowledge_hub_html(hub)
+    assert "Mixed: Primary source 1 · Test fixtures 2 · Other 2" in html
+    assert html.count("Source location unavailable") >= 2
+    assert "scope counts may overlap" in html.lower()
+
+
+def test_actual_framework_declarations_in_mixed_scopes(tmp_path):
+    source = (
+        'from fastapi import FastAPI\napp = FastAPI()\n'
+        '@app.get("/health")\ndef health():\n    pass\n'
+    )
+    for path in ("app/routes.py", "tests/fixtures/example/routes.py"):
+        file = tmp_path / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(source, encoding="utf-8")
+    model = scan_repository(tmp_path)
+    hub = build_knowledge_hub(
+        model, ArchitectureModel(system_name="example", system_type="application", description=""),
+        DomainDiscovery(), BusinessInsights(),
+        BusinessNarrative(system_name="example", system_purpose="Example"), [],
+    )
+    group = hub["framework_relationships"]["frameworks"]["fastapi"]
+    counts = group["scope_counts"]
+    assert set(counts) == {"primary_source", "test_fixture"}
+    assert sum(counts.values()) == group["relationship_count"]
+    assert "Mixed: Primary source" in render_knowledge_hub_html(hub)

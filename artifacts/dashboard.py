@@ -6,6 +6,7 @@ import re
 
 from analyzers.onboarding_analyzer import OnboardingInsights
 from analyzers.repository_relevance import aggregate_dependencies, relevant_model
+from artifacts.knowledge_hub_data import evidence_scope_counts, format_evidence_scope
 from models.architecture_model import ArchitectureModel
 from models.models import RepositoryModel
 
@@ -204,7 +205,7 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
         examples = []
         for item in relationships[:3]:
             evidence = item.evidence[0] if item.evidence else None
-            location = f"{evidence.path}:{evidence.line}" if evidence else "location unavailable"
+            location = f"{evidence.path}:{evidence.line}" if evidence and evidence.path else "location unavailable"
             examples.append(
                 f"<li><strong>{_escape(item.relationship_type)}</strong>: "
                 f"{_escape(item.source_id)} → {_escape(item.target_id)} "
@@ -213,7 +214,9 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
         cards.append(
             "<article>"
             f"<h3>{_escape(framework.title())} — {_escape(summary.get('relationship_count', 0))} relationships</h3>"
-            f"<p>Signals: {_escape(', '.join(summary.get('detection_signals', [])) or 'static convention')}</p>"
+            + (f"<p>Evidence scope: {_escape(format_evidence_scope(evidence_scope_counts(relationships)))}</p>"
+               if relationships else "")
+            + f"<p>Signals: {_escape(', '.join(summary.get('detection_signals', [])) or 'static convention')}</p>"
             f"<p>Unresolved: {_escape(summary.get('unresolved_count', 0))}</p>"
             f"<p>Ambiguous: {_escape(summary.get('ambiguous_count', 0))}</p>"
             f"<p>Partial: {_escape(summary.get('partial_count', 0))}</p>"

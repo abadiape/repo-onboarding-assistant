@@ -12,6 +12,7 @@ from models.architecture_model import (
     ArchitectureRelationship,
 )
 from models.models import RepositoryModel
+from models.symbols import Evidence, Relationship
 
 
 def test_dashboard_renders_mermaid_and_preserves_escaped_source():
@@ -57,3 +58,18 @@ def test_dashboard_shows_magento_association_fallback():
     )
     assert "Associations only - not a verified execution sequence or runtime calls" in dashboard
     assert "a --&gt;|imports| b" in dashboard
+
+
+def test_dashboard_qualifies_framework_evidence_scope():
+    model = RepositoryModel(
+        repository_name="example",
+        relationships=[
+            Relationship("source", "target", "DECLARES_ROUTE", 1.0, True,
+                         [Evidence("tests/fixtures/app.py", 1, 0, "route", "test")],
+                         {"framework": "fastapi"}),
+        ],
+        framework_resolution={"frameworks": {"fastapi": {"relationship_count": 1}}},
+    )
+    dashboard = render_dashboard_html(model, OnboardingInsights(summary=""), "", {})
+    assert "Evidence scope: Test fixtures only" in dashboard
+    assert "tests/fixtures/app.py:1" in dashboard

@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from dataclasses import asdict
+from pathlib import PurePosixPath
 from typing import Any
 
 from analyzers.business_insights import first_week_onboarding_plan
+from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import repository_purpose, technical_topics
 from models.architecture_model import ArchitectureModel
 from models.business_insights import BusinessInsights
@@ -12,6 +14,63 @@ from models.business_narrative import BusinessNarrative
 from models.domain_discovery import DomainDiscovery
 from models.models import RepositoryModel
 from models.repository_archetype import ArchetypeResult, RepositoryArchetype
+from models.symbols import Relationship
+
+
+_SCOPE_LABELS = {
+    "primary_source": "Primary source",
+    "test": "Tests",
+    "test_fixture": "Test fixtures",
+    "example": "Examples",
+    "documentation": "Documentation",
+    "other": "Other",
+}
+
+
+def _evidence_scope(path: str) -> str:
+    """Refine the existing relevance origin into presentation scopes."""
+    if not path:
+        return "other"
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    if not parts or ".." in parts or PurePosixPath(path.replace("\\", "/")).is_absolute():
+        return "other"
+    parts = tuple(part.lower() for part in parts)
+    _, origin = classify_path(path)
+    if origin in {"vendor", "generated"}:
+        return "other"
+    directories, filename = parts[:-1], parts[-1]
+    if any(part in {"fixture", "fixtures"} for part in directories):
+        return "test_fixture" if any(part in {"test", "tests"} for part in directories) else "other"
+    if "docs" in directories:
+        return "documentation"
+    if any(part in {
+        "example", "examples", "sample", "samples", "demo", "demos", "tutorial", "tutorials",
+    } for part in directories):
+        return "example"
+    if (any(part in {"test", "tests"} for part in directories)
+            or filename.startswith("test_") or filename.endswith("_test.py")):
+        return "test"
+    if origin == "application":
+        return "primary_source"
+    return "other"
+
+
+def evidence_scope_counts(relationships: list[Relationship]) -> dict[str, int]:
+    """Count relationships once per distinct evidence scope; counts may overlap."""
+    counts = dict.fromkeys(_SCOPE_LABELS, 0)
+    for relationship in relationships:
+        scopes = {_evidence_scope(item.path) for item in relationship.evidence} or {"other"}
+        for scope in scopes:
+            counts[scope] += 1
+    return {scope: count for scope, count in counts.items() if count}
+
+
+def format_evidence_scope(counts: dict[str, int]) -> str:
+    """Format nonzero scope counts for the hub and dashboard."""
+    parts = [(label, counts.get(scope, 0)) for scope, label in _SCOPE_LABELS.items() if counts.get(scope, 0)]
+    if len(parts) == 1:
+        return f"{parts[0][0]} only"
+    return "Mixed: " + " · ".join(f"{label} {count}" for label, count in parts)
 
 
 def build_knowledge_hub(
@@ -112,6 +171,7 @@ def build_knowledge_hub(
         )
         framework_relationships["frameworks"][framework] = {
             **summary,
+            "scope_counts": evidence_scope_counts(matches),
             "items": [
                 {
                     **asdict(item),
