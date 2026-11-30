@@ -136,8 +136,8 @@ order, deployment, or effective configuration.
 
 `repository_knowledge.json` and `repository_symbols.json` contain the unified
 relationship inventory and resolver summaries. `knowledge_hub.json` provides
-a bounded summary. The Knowledge Hub shows up to five evidence-backed examples
-per resolver, while the dashboard gives a concise summary and links to it.
+the structured framework and convention relationship inventory used by the
+Knowledge Hub, while the dashboard gives a concise summary and links to it.
 
 Architecture Discovery uses resolved route declarations as possible entry-point
 evidence and project-owned registration relationships as supporting evidence.
@@ -370,7 +370,7 @@ By default, the skill writes to `outputs/`:
 | `execution_flow.mmd` | Inferred conceptual flow or a labeled association path |
 | `subsystem_map.mmd` | Components grouped by architectural boundary |
 | `module_graph.mmd` | Optional diagram scoped to the area selected by `--module-graph` |
-| `knowledge_hub.json` | Structured aggregate used to generate the hub, including a bounded framework and convention relationship summary |
+| `knowledge_hub.json` | Structured aggregate used to generate the hub, including framework and convention relationship evidence |
 | `knowledge_hub.html` | Primary offline onboarding experience with framework and convention relationships and source evidence |
 | `dashboard.html` | Standalone dashboard with a concise static resolver summary, Knowledge Hub link, embedded Mermaid source, and learning-path content |
 | `manifest.json` | Artifacts registered through the harness API |
@@ -386,6 +386,11 @@ Open `knowledge_hub.html` from the output directory. It embeds the content of
 connection. Its SVG visualizations support zoom, drag-to-pan, fullscreen, and
 export. They summarize inferred architecture relationships, conceptual flow,
 and workflow/domain associations rather than executing Mermaid.
+The Knowledge Hub groups framework and convention relationships by normalized
+type, initially shows up to five examples per type, and allows additional
+relationships to be expanded in place with their source evidence and resolution
+metadata. Expanding entries reveals evidence already included in the offline
+document; it does not trigger additional analysis or network retrieval.
 
 The separate dashboard loads a pinned Mermaid.js release from jsDelivr to
 render its diagrams. Its HTML and Mermaid source are embedded; if the CDN is

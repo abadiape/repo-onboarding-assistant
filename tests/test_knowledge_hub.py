@@ -13,6 +13,58 @@ from models.architecture_model import (
     ArchitectureRelationship,
 )
 from models.models import RepositoryModel
+from models.symbols import Evidence, Relationship
+
+
+def _framework_hub(relationships_by_framework):
+    relationships = []
+    framework_summaries = {}
+    for framework, groups in relationships_by_framework.items():
+        count = 0
+        for relationship_type, amount in groups.items():
+            for index in range(amount):
+                count += 1
+                relationships.append(Relationship(
+                    source_id=f"{framework}:source:{count}",
+                    target_id=f"{framework}:target:{count}",
+                    relationship_type=relationship_type,
+                    confidence=0.9,
+                    direct_observation=True,
+                    evidence=[Evidence(
+                        "src/routes.py", count, 3, "declaration evidence", "test-detector",
+                    )],
+                    framework_metadata={
+                        "framework": framework,
+                        "resolver_id": f"{framework}_resolver",
+                        "declaration_kind": "route",
+                        "resolution_status": "resolved",
+                        "route": "/health",
+                        "http_methods": ["GET"],
+                    },
+                ))
+        framework_summaries[framework] = {
+            "relationship_count": count,
+            "detection_signals": ["imports"],
+            "unresolved_count": 0,
+            "ambiguous_count": 0,
+            "partial_count": 0,
+            "resolver_ids": [f"{framework}_resolver"],
+            "diagnostic_warnings": [],
+        }
+    model = RepositoryModel(
+        repository_name="framework-example",
+        relationships=relationships,
+        framework_resolution={
+            "detected_frameworks": list(relationships_by_framework),
+            "detected_conventions": [],
+            "frameworks": framework_summaries,
+        },
+    )
+    return build_knowledge_hub(
+        model, ArchitectureModel(system_name="framework-example", system_type="application", description=""),
+        DomainDiscovery(), BusinessInsights(),
+        BusinessNarrative(system_name="framework-example", system_purpose="Example"), [],
+    )
 
 
 def test_hub_preserves_inferred_edges_and_escapes_untrusted_names():
@@ -120,3 +172,91 @@ def test_api_inventory_is_visible_for_warnings_without_endpoints():
     assert 'href="#apis"' in html
     assert "Could not parse openapi.yaml." in html
     assert 'id="api-search"' not in html
+
+
+def test_framework_relationships_are_complete_and_grouped_by_type():
+    hub = _framework_hub({
+        "fastapi": {
+            "DECLARES_ROUTE": 5,
+            "HANDLES_ROUTE": 5,
+            "DEPENDS_ON_PROVIDER": 5,
+        },
+    })
+    framework = hub["framework_relationships"]["frameworks"]["fastapi"]
+    assert len(framework["items"]) == 15
+    assert "omitted" not in framework
+    assert all(item["evidence"][0]["column"] == 3 for item in framework["items"])
+    html = render_knowledge_hub_html(hub)
+    assert "Route declarations (5)" in html
+    assert "Route handlers (5)" in html
+    assert "Provider dependencies (5)" in html
+    assert "15 relationships across 3 types." in html
+    assert html.count('data-relationship-index=') == 15
+    assert "additional relationships omitted" not in html
+    assert 'class="relationship-disclosure"' not in html
+
+
+def test_framework_groups_expand_semantically_and_keep_all_entries_in_html():
+    hub = _framework_hub({
+        "fastapi": {"DECLARES_ROUTE": 6, "HANDLES_ROUTE": 12},
+    })
+    html = render_knowledge_hub_html(hub)
+    assert 'type="button" class="relationship-disclosure" hidden aria-expanded="false" aria-controls="framework-relationships-0-0">Show 1 more</button>' in html
+    assert 'aria-controls="framework-relationships-0-1">Show 7 more</button>' in html
+    assert html.count('class="relationship-disclosure"') == 2
+    assert html.count('data-relationship-index=') == 18
+    assert 'data-relationship-index="5" hidden' not in html
+    assert "fetch(" not in html
+    assert 'button.setAttribute("aria-expanded", String(!expanded));' in html
+    assert 'hiddenEntries.forEach(entry => { entry.hidden = expanded; });' in html
+    assert 'button.textContent = expanded' in html
+
+
+def test_framework_disclosure_ids_are_unique_and_unknown_types_are_readable():
+    hub = _framework_hub({
+        "fastapi": {"CUSTOM_RELATIONSHIP": 6},
+        "pytest": {"CUSTOM_RELATIONSHIP": 6},
+    })
+    html = render_knowledge_hub_html(hub)
+    assert "Custom relationship (6)" in html
+    assert 'aria-controls="framework-relationships-0-0"' in html
+    assert 'aria-controls="framework-relationships-1-0"' in html
+    assert html.count('id="framework-relationships-0-0"') == 1
+    assert html.count('id="framework-relationships-1-0"') == 1
+
+
+def test_framework_relationship_html_preserves_uncertainty_and_evidence():
+    hub = _framework_hub({"fastapi": {"DECLARES_ROUTE": 3}})
+    relationships = hub["framework_relationships"]["frameworks"]["fastapi"]["items"]
+    relationships[0]["source_id"] = "unresolved:consumer"
+    relationships[0]["source_name"] = "unresolved:consumer"
+    relationships[0]["framework_metadata"]["resolution_status"] = "unresolved"
+    relationships[1]["framework_metadata"]["receiver_resolution_status"] = "ambiguous"
+    relationships[2]["framework_metadata"]["resolution_status"] = "partial"
+    relationships[2]["framework_metadata"]["declaration_kind"] = "partial"
+    html = render_knowledge_hub_html(hub)
+    assert "unresolved:consumer" in html
+    assert "unresolved" in html
+    assert "resolved; receiver ambiguous" in html
+    assert "partial" in html
+    assert "declaration kind: partial" in html
+    assert "src/routes.py:1:3 (test-detector)" in html
+    assert "declaration evidence" in html
+    assert "confidence 0.9" in html
+    assert "observed declaration" in html
+    assert "Resolver: fastapi_resolver" in html
+    assert "route: /health" in html
+    assert "http methods: GET" in html
+
+
+def test_framework_relationship_empty_states_are_neutral():
+    empty = _framework_hub({})
+    empty_html = render_knowledge_hub_html(empty)
+    assert "No supported framework or registration conventions were detected." in empty_html
+    assert 'class="relationship-disclosure"' not in empty_html
+
+    detected_without_relationships = _framework_hub({"fastapi": {}})
+    detected_html = render_knowledge_hub_html(detected_without_relationships)
+    assert "Fastapi (0)" in detected_html
+    assert "no supported declarations were found" in detected_html
+    assert 'class="relationship-disclosure"' not in detected_html

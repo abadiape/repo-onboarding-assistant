@@ -118,9 +118,8 @@ def build_knowledge_hub(
                     "source_name": symbols[item.source_id].qualified_name if item.source_id in symbols else item.source_id,
                     "target_name": symbols[item.target_id].qualified_name if item.target_id in symbols else item.target_id,
                 }
-                for item in matches[:5]
+                for item in matches
             ],
-            "omitted": max(0, len(matches) - 5),
         }
     symbol_relationships = {}
     for key, kind in (

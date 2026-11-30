@@ -32,6 +32,8 @@
   .day span { color:var(--accent); font-weight:750; font-size:.85rem; text-transform:uppercase; }
   button { font:inherit; border:1px solid #aac3d0; background:white; color:var(--accent); border-radius:.35rem; padding:.35rem .65rem; cursor:pointer; }
   button:hover, button:focus-visible, a:focus-visible { outline:2px solid #237ba3; outline-offset:2px; }
+  .relationship-type-group h4 { margin:.8rem 0 .25rem; }
+  .relationship-disclosure { margin:.1rem 0 .5rem; }
   .diagram-controls { display:flex; flex-wrap:wrap; gap:.4rem; }
   .diagram-status { font-size:.85rem; color:var(--muted); }
   .diagram-viewport { background:#f8fbfd; border:1px solid var(--line); border-radius:.4rem; height:400px; overflow:auto; cursor:grab; touch-action:pan-x pan-y; }
@@ -90,6 +92,20 @@
   }
   window.addEventListener("hashchange", showView);
   showView();
+  document.querySelectorAll(".relationship-disclosure").forEach(button => {
+    const list = document.getElementById(button.getAttribute("aria-controls"));
+    const hiddenEntries = [...list.querySelectorAll("[data-relationship-index]")].slice(5);
+    hiddenEntries.forEach(entry => { entry.hidden = true; });
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      const expanded = button.getAttribute("aria-expanded") === "true";
+      hiddenEntries.forEach(entry => { entry.hidden = expanded; });
+      button.setAttribute("aria-expanded", String(!expanded));
+      button.textContent = expanded
+        ? "Show " + hiddenEntries.length + " more"
+        : "Show less";
+    });
+  });
   const apiSearch = document.querySelector("#api-search");
   if (apiSearch) {
     const groups = [...document.querySelectorAll(".api-group")];
