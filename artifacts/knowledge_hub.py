@@ -13,8 +13,90 @@ from artifacts.knowledge_hub_data import build_knowledge_hub as build_knowledge_
 from models.repository_archetype import RepositoryArchetype
 
 
+_RELATIONSHIP_LABELS = {
+    "BINDS_IMPLEMENTATION": "Implementation bindings",
+    "CONFIGURES_URLCONF": "URL configuration",
+    "DECLARES_ROUTE": "Route declarations",
+    "DEPENDS_ON_PROVIDER": "Provider dependencies",
+    "HANDLES_ROUTE": "Route handlers",
+    "INCLUDES_ROUTER": "Router inclusions",
+    "PARAMETRIZES_TEST": "Parameterized tests",
+    "REGISTERS_COMPONENT": "Component registrations",
+    "USES_FIXTURE": "Fixture uses",
+}
+
+
 def _e(value: object) -> str:
     return escape(str(value), quote=True)
+
+
+def _relationship_label(relationship_type: str) -> str:
+    return _RELATIONSHIP_LABELS.get(
+        relationship_type,
+        relationship_type.replace("_", " ").lower().capitalize(),
+    )
+
+
+def _framework_relationship_groups(
+    items: list[dict[str, Any]], framework_index: int,
+) -> tuple[str, int]:
+    grouped_items: dict[str, list[dict[str, Any]]] = {}
+    for item in items:
+        grouped_items.setdefault(item["relationship_type"], []).append(item)
+
+    groups = []
+    for type_index, relationship_type in enumerate(sorted(grouped_items)):
+        entries = []
+        for item_index, item in enumerate(grouped_items[relationship_type]):
+            metadata = item.get("framework_metadata", {})
+            facts = [
+                f'{key.replace("_", " ")}: {", ".join(str(part) for part in value) if isinstance(value, list) else value}'
+                for key, value in metadata.items()
+                if key not in {
+                    "framework", "resolver_id", "resolution_status",
+                    "receiver_resolution_status",
+                }
+                and value not in (None, "", [])
+            ]
+            evidence_details = "".join(
+                '<br><small>' + _e(
+                    f'{evidence.get("path", "Source location unavailable")}:'
+                    f'{evidence.get("line", "")}:{evidence.get("column", "")} '
+                    f'({evidence.get("detector", "detector unavailable")})'
+                ) + '</small>'
+                + (f'<br><small>{_e(evidence["extract"])}</small>' if evidence.get("extract") else "")
+                for evidence in item.get("evidence", [])
+            ) or '<br><small>Source location unavailable</small>'
+            status = metadata.get("resolution_status", "resolved")
+            receiver_status = metadata.get("receiver_resolution_status")
+            if receiver_status:
+                status += f"; receiver {receiver_status}"
+            observation = "observed declaration" if item.get("direct_observation") else "inferred"
+            resolver_id = metadata.get("resolver_id", "unavailable")
+            entries.append(
+                f'<li data-relationship-index="{item_index}">'
+                + '<strong>' + _e(_relationship_label(relationship_type)) + ':</strong> '
+                + _e(item.get("source_name") or item["source_id"]) + ' → '
+                + _e(item.get("target_name") or item["target_id"])
+                + f' <span>({_e(status)}, {_e(observation)}, confidence {_e(item["confidence"])})</span>'
+                + (f'<br><span>{_e("; ".join(str(value) for value in facts))}</span>' if facts else "")
+                + f'<br><span>Resolver: {_e(resolver_id)}</span>'
+                + evidence_details + '</li>'
+            )
+        list_id = f"framework-relationships-{framework_index}-{type_index}"
+        button = ""
+        if len(entries) > 5:
+            button = (
+                f'<button type="button" class="relationship-disclosure" hidden '
+                f'aria-expanded="false" aria-controls="{list_id}">'
+                f'Show {len(entries) - 5} more</button>'
+            )
+        groups.append(
+            '<div class="relationship-type-group"><h4>'
+            + f'{_e(_relationship_label(relationship_type))} ({len(entries)})</h4>'
+            + f'<ul id="{list_id}">{"".join(entries)}</ul>{button}</div>'
+        )
+    return "".join(groups), len(groups)
 
 
 def _list(values: list[str], empty: str, *, ordered: bool = False) -> str:
@@ -314,39 +396,20 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     framework_view = hub.get("framework_relationships", {})
     detected = framework_view.get("detected_frameworks", [])
     conventions = framework_view.get("detected_conventions", [])
-    for framework, group in framework_view.get("frameworks", {}).items():
-        rows = []
-        for item in group.get("items", []):
-            evidence = item["evidence"][0] if item.get("evidence") else None
-            metadata = item.get("framework_metadata", {})
-            facts = [
-                f'{key.replace("_", " ")}: {", ".join(value) if isinstance(value, list) else value}'
-                for key, value in metadata.items()
-                if key not in {"framework", "resolver_id", "declaration_kind", "resolution_status"}
-                and value not in (None, "", [])
-            ]
-            location = (
-                f'{evidence["path"]}:{evidence["line"]} ({evidence["detector"]})'
-                if evidence else "Source location unavailable"
-            )
-            status = metadata.get("resolution_status", "resolved")
-            observation = "observed declaration" if item.get("direct_observation") else "inferred"
-            rows.append(
-                '<li><strong>' + _e(item["relationship_type"]) + ':</strong> '
-                + _e(item["source_name"]) + ' → ' + _e(item["target_name"])
-                + f' <span>({_e(status)}, {_e(observation)}, confidence {_e(item["confidence"])})</span>'
-                + (f'<br>{_e("; ".join(str(value) for value in facts))}' if facts else "")
-                + f'<br><small>{_e(location)}</small></li>'
-            )
+    for framework_index, (framework, group) in enumerate(framework_view.get("frameworks", {}).items()):
         total = group.get("relationship_count", 0)
         if not total:
             body = '<p class="empty">Framework signals were detected, but no supported declarations were found.</p>'
-        elif rows:
-            body = '<ul>' + "".join(rows) + '</ul>'
-            if group.get("omitted", 0):
-                body += f'<p class="notice">{_e(group["omitted"])} additional relationships omitted from this summary.</p>'
+        elif group.get("items"):
+            type_groups, type_count = _framework_relationship_groups(
+                group["items"], framework_index,
+            )
+            body = (
+                f'<p class="notice">{_e(total)} relationships across '
+                f'{_e(type_count)} types.</p>' + type_groups
+            )
         else:
-            body = '<p class="empty">Relationships were found; details are not included in this bounded summary.</p>'
+            body = '<p class="empty">Relationships were found, but details are unavailable.</p>'
         warnings = group.get("diagnostic_warnings", [])
         if warnings:
             body += '<p><strong>Static-analysis warnings</strong></p><ul>' + "".join(
@@ -372,7 +435,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     framework_section = (
         '<section id="framework-relationships"><h2>Framework Relationships</h2>'
         '<p class="notice">Static syntax and bounded convention evidence only; these findings do not establish runtime activation, reachability, deployment, or a call graph. '
-        'Unresolved endpoints remain explicit. Initial rendering is limited to five examples per framework.</p>'
+        'Unresolved endpoints remain explicit. Each relationship type initially shows up to five examples; additional evidence can be expanded in place.</p>'
         + framework_body + '</section>'
     )
     framework_nav = '<a href="#framework-relationships">Framework Relationships</a>'

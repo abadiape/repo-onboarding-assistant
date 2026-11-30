@@ -178,13 +178,15 @@ def test_framework_payload_ui_and_architecture_remain_bounded(tmp_path):
     assert artifact["partial_framework_relationships"]
 
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
-    assert hub["framework_relationships"]["frameworks"]["fastapi"]["omitted"] >= 0
+    fastapi_hub = hub["framework_relationships"]["frameworks"]["fastapi"]
+    assert len(fastapi_hub["items"]) == fastapi_hub["relationship_count"]
     html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
     assert 'id="framework-relationships"' in html
     assert "Static syntax and bounded convention evidence only" in html
     assert "external_provider" in html
     assert "Skipped dynamic urlpatterns" in html
-    assert "more relationships omitted" in html or "additional relationships omitted" in html
+    assert "relationships across" in html
+    assert "additional relationships omitted" not in html
 
     dashboard = (output / "dashboard.html").read_text(encoding="utf-8")
     assert 'href="#framework-relationships"' in dashboard
