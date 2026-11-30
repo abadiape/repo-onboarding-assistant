@@ -100,10 +100,17 @@ def collect_symbols(
                 current = current[:len(current) - item.level + 1]
                 base = ".".join([*current, *([item.module] if item.module else [])])
         target_name = ".".join(part for part in (base, item.name if item.name != "*" else None) if part)
-        target = (
-            find(target_name, relative=bool(item.level), module_only=item.name in (None, "*"))
-            if valid_relative and target_name else None
-        )
+        target = None
+        if valid_relative:
+            if item.name not in (None, "*"):
+                if item.level and item.name == item.module.rsplit(".", 1)[-1]:
+                    target = find(base, relative=True, module_only=True)
+                if target is None:
+                    target = find(target_name, relative=bool(item.level), module_only=False)
+                    if target is None:
+                        target = find(base, relative=bool(item.level), module_only=True)
+            elif target_name:
+                target = find(target_name, relative=bool(item.level), module_only=True)
         unresolved = "." * item.level + ".".join(
             part for part in (item.module, item.name) if part
         )

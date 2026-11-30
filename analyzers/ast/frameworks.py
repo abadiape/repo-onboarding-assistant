@@ -112,8 +112,11 @@ def _object_status(
     objects: dict[tuple[str, str], list[tuple[str, str]]], expected: set[str],
 ) -> str:
     name = _expression(receiver)
-    if not name or "." in name:
+    if not name:
         return "unresolved"
+    if "." in name:
+        _, status, _ = _module_object_resolution(context, receiver, objects, expected)
+        return status
     count = sum(
         kind in expected
         for (path, object_name), declarations in objects.items()
@@ -121,6 +124,56 @@ def _object_status(
         for _, kind in declarations
     )
     return "resolved" if count == 1 else "ambiguous" if count > 1 else "unresolved"
+
+
+def _module_object_resolution(
+    context: Context, receiver: ast.AST,
+    objects: dict[tuple[str, str], list[tuple[str, str]]],
+    expected: set[str],
+) -> tuple[str, str, list[str]]:
+    if not isinstance(receiver, ast.Attribute) or not isinstance(receiver.value, ast.Name):
+        name = _expression(receiver) or ast.unparse(receiver)
+        return f"unresolved:python:{name}", "unresolved", []
+
+    scope = context.scope.get(receiver, context.module_id)
+    base_name = receiver.value.id
+    current: str | None = scope
+    binding_candidates: list[str] = []
+    while current:
+        bindings = context.bindings.get(current, {})
+        if base_name in bindings:
+            binding_candidates = sorted(
+                candidate for candidate in bindings[base_name] if candidate and not candidate.startswith("unresolved:")
+            )
+            if len(bindings[base_name]) != 1 or "" in bindings[base_name]:
+                return f"unresolved:python:{_expression(receiver)}", "ambiguous", binding_candidates
+            break
+        symbol = context.by_id.get(current)
+        current = symbol.parent_symbol_id if symbol else None
+
+    base_target = context.resolve(receiver.value, scope)
+    if base_target.startswith("unresolved:"):
+        if len(binding_candidates) > 1:
+            return f"unresolved:python:{_expression(receiver)}", "ambiguous", binding_candidates
+        return f"unresolved:python:{_expression(receiver)}", "unresolved", []
+
+    module = context.by_id.get(base_target)
+    if module is None or module.kind != "module":
+        return f"unresolved:python:{_expression(receiver)}", "unresolved", []
+
+    candidates = sorted(
+        object_id
+        for (path, object_name), declarations in objects.items()
+        if path == module.path and object_name == receiver.attr
+        for object_id, kind in declarations
+        if kind in expected
+    )
+    name = _expression(receiver)
+    if len(candidates) == 1:
+        return candidates[0], "resolved", candidates
+    if len(candidates) > 1:
+        return f"unresolved:python:{name}", "ambiguous", candidates
+    return f"unresolved:python:{name}", "unresolved", []
 
 
 def _named_receiver(receiver: ast.AST, accepted: set[str], suffixes: tuple[str, ...]) -> bool:
@@ -215,8 +268,11 @@ def _object_endpoint(
     expected: set[str],
 ) -> str:
     name = _expression(receiver)
-    if not name or "." in name:
+    if not name:
         return f"unresolved:python:{name or ast.unparse(receiver)}"
+    if "." in name:
+        endpoint, _, _ = _module_object_resolution(context, receiver, objects, expected)
+        return endpoint
     found = [
         object_id for (path, object_name), declarations in objects.items()
         if path == context.path and object_name == name
@@ -441,19 +497,28 @@ class FlaskResolver:
                 blueprint = _object_endpoint(context, node.args[0], objects, {"blueprint"})
                 application_status = _object_status(context, node.func.value, objects, {"application"})
                 blueprint_status = _object_status(context, node.args[0], objects, {"blueprint"})
+                _, _, blueprint_candidates = _module_object_resolution(
+                    context, node.args[0], objects, {"blueprint"}
+                )
+                metadata: dict[str, object] = {
+                    "declaration_kind": "blueprint_registration",
+                    "receiver": _expression(node.func.value),
+                    "registration_method": "register_blueprint",
+                    "resolution_status": blueprint_status,
+                    "receiver_resolution_status": application_status,
+                    "url_prefix": _literal_string(next(
+                        (keyword.value for keyword in node.keywords if keyword.arg == "url_prefix"), None
+                    )),
+                    "observed_target": _expression(node.args[0]),
+                    "resolution_strategy": "local-module-alias-and-framework-object",
+                }
+                if blueprint_status == "ambiguous":
+                    metadata["candidate_target_ids"] = blueprint_candidates
                 result.append(_framework_relationship(
                     application, blueprint, "REGISTERS_COMPONENT", (
                         1.0 if application_status == "resolved" and blueprint_status == "resolved" else 0.6
                     ), context, node,
-                    self.framework, self.resolver_id, True,
-                    declaration_kind="blueprint_registration", receiver=_expression(node.func.value),
-                    registration_method="register_blueprint", resolution_status=(
-                        blueprint_status
-                    ),
-                    receiver_resolution_status=application_status,
-                    url_prefix=_literal_string(next(
-                        (keyword.value for keyword in node.keywords if keyword.arg == "url_prefix"), None
-                    )),
+                    self.framework, self.resolver_id, True, **metadata,
                 ))
         return result
 
