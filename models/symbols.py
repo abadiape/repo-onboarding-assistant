@@ -36,3 +36,14 @@ class Relationship:
     direct_observation: bool
     evidence: list[Evidence] = field(default_factory=list)
     framework_metadata: dict[str, object] = field(default_factory=dict)
+
+
+@dataclass
+class CallEdge:
+    caller_id: str
+    callee_id: str | None
+    callee_name: str
+    file_path: str
+    line_number: int
+    confidence: float
+    resolution_type: str

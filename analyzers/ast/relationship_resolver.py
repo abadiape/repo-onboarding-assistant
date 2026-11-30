@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from analyzers.ast.parser import Import, ParseResult
-from models.symbols import Evidence, Relationship, Symbol
+from models.symbols import CallEdge, Evidence, Relationship, Symbol
 
 Declaration = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 
@@ -356,6 +356,7 @@ def resolve_relationships(
     imports: list[tuple[Import, Relationship]],
     framework_resolution: dict[str, object] | None = None,
     framework_dependencies: set[str] | None = None,
+    call_edges: list[CallEdge] | None = None,
 ) -> list[Relationship]:
     by_id = {symbol.id: symbol for symbol in symbols}
     by_path: dict[str, list[Symbol]] = defaultdict(list)
@@ -386,6 +387,10 @@ def resolve_relationships(
     registry = FrameworkResolverRegistry()
     framework_relationships = registry.resolve(contexts)
     relationships.extend(framework_relationships)
+    if call_edges is not None:
+        from analyzers.ast.call_resolver import discover_calls
+
+        call_edges.extend(discover_calls(contexts, relationships))
     if framework_resolution is not None:
         framework_resolution.update(
             summarize_framework_resolution(contexts, framework_relationships, registry)
