@@ -612,22 +612,22 @@ class DjangoResolver:
                         (route, target, "INCLUDES_ROUTER")
                         if include_call else (target, route, "HANDLES_ROUTE")
                     )
+                    target_status = self._view_status(
+                        context, target_node, context.scope.get(route_call, context.module_id), target,
+                    )
                     metadata = {
                         "declaration_kind": "url_pattern", "route": pattern,
                         "route_name": route_name, "urlconf": context.path,
-                        "resolution_status": self._view_status(
-                            context, target_node, context.scope.get(route_call, context.module_id), target,
-                        ),
+                        "resolution_status": target_status,
                     }
                     result.append(_framework_relationship(
                         context.module_id, route, "DECLARES_ROUTE", 1.0, context, route_call,
-                        self.framework, self.resolver_id, True, **metadata,
+                        self.framework, self.resolver_id, True,
+                        **{**metadata, "resolution_status": "resolved"},
                     ))
                     result.append(_framework_relationship(
                         relation_source, relation_target, relation_type,
-                        1.0 if _resolution_status(
-                            context, target_node, context.scope.get(route_call, context.module_id), target,
-                        ) == "resolved" else 0.6,
+                        1.0 if target_status == "resolved" else 0.6,
                         context, route_call, self.framework, self.resolver_id, True, **metadata,
                     ))
         return result
@@ -991,8 +991,14 @@ def summarize_framework_resolution(
             if relation.framework_metadata.get("resolution_status") != "ambiguous"
             and relation.framework_metadata.get("receiver_resolution_status") != "ambiguous"
             and (
-                relation.source_id.startswith("unresolved:") or relation.target_id.startswith("unresolved:")
-                or relation.framework_metadata.get("resolution_status") == "unresolved"
+                relation.framework_metadata.get("resolution_status") == "unresolved"
+                or (
+                    "resolution_status" not in relation.framework_metadata
+                    and (
+                        relation.source_id.startswith("unresolved:")
+                        or relation.target_id.startswith("unresolved:")
+                    )
+                )
             )
         ]
         partial = [

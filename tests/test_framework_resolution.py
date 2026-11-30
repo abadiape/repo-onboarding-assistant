@@ -157,6 +157,102 @@ def test_framework_resolvers_preserve_static_evidence_and_uncertainty():
     ]
 
 
+def test_django_route_declaration_status_is_independent_of_target_resolution(tmp_path):
+    (tmp_path / "djcontact").mkdir()
+    (tmp_path / "sendemail").mkdir()
+    (tmp_path / "djcontact" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "djcontact" / "settings.py").write_text(
+        'ROOT_URLCONF = "djcontact.urls"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "djcontact" / "urls.py").write_text(
+        "from django.contrib import admin\n"
+        "from django.urls import include, path\n"
+        "\n"
+        "urlpatterns = [\n"
+        '    path("admin/", admin.site.urls),\n'
+        '    path("", include("sendemail.urls")),\n'
+        "]\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "sendemail" / "__init__.py").write_text("", encoding="utf-8")
+    (tmp_path / "sendemail" / "urls.py").write_text(
+        "from django.urls import path\n"
+        "from .views import emailView, successView\n"
+        "\n"
+        "urlpatterns = [\n"
+        '    path("send/", emailView),\n'
+        '    path("success/", successView),\n'
+        "]\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "sendemail" / "views.py").write_text(
+        "def emailView(request):\n"
+        "    return None\n"
+        "\n"
+        "def successView(request):\n"
+        "    return None\n",
+        encoding="utf-8",
+    )
+
+    model = scan_repository(tmp_path)
+    django_relations = _framework_relations(model, "django")
+    admin_declaration = next(
+        item for item in django_relations
+        if item.relationship_type == "DECLARES_ROUTE"
+        and item.framework_metadata["route"] == "admin/"
+    )
+    admin_handler = next(
+        item for item in django_relations
+        if item.relationship_type == "HANDLES_ROUTE"
+        and item.framework_metadata["route"] == "admin/"
+    )
+    empty_declaration = next(
+        item for item in django_relations
+        if item.relationship_type == "DECLARES_ROUTE"
+        and item.framework_metadata["route"] == ""
+    )
+    empty_include = next(
+        item for item in django_relations
+        if item.relationship_type == "INCLUDES_ROUTER"
+        and item.framework_metadata["route"] == ""
+    )
+
+    assert admin_declaration.source_id == next(
+        item.id for item in model.symbols if item.qualified_name == "djcontact.urls"
+    )
+    assert admin_declaration.target_id.startswith("python:route:djcontact/urls.py:")
+    assert admin_declaration.confidence == 1.0
+    assert admin_declaration.direct_observation
+    assert admin_declaration.framework_metadata["resolution_status"] == "resolved"
+    assert admin_handler.source_id == "unresolved:python:django.contrib.admin.site.urls"
+    assert admin_handler.target_id == admin_declaration.target_id
+    assert admin_handler.confidence == 0.6
+    assert admin_handler.direct_observation
+    assert admin_handler.framework_metadata["resolution_status"] == "unresolved"
+
+    assert empty_declaration.framework_metadata["resolution_status"] == "resolved"
+    assert empty_include.framework_metadata["resolution_status"] == "resolved"
+    assert empty_declaration.framework_metadata["route"] == ""
+    assert empty_include.framework_metadata["route"] == ""
+    assert len(django_relations) == 9
+    assert model.framework_resolution["frameworks"]["django"]["unresolved_count"] == 1
+    assert model.framework_resolution["frameworks"]["django"]["ambiguous_count"] == 0
+    assert model.framework_resolution["frameworks"]["django"]["partial_count"] == 0
+
+    serialized = model.to_dict()
+    assert any(
+        relation["relationship_type"] == "DECLARES_ROUTE"
+        and relation["framework_metadata"].get("route") == ""
+        for relation in serialized["relationships"]
+    )
+    assert any(
+        relation["relationship_type"] == "INCLUDES_ROUTER"
+        and relation["framework_metadata"].get("route") == ""
+        for relation in serialized["relationships"]
+    )
+
+
 def test_flask_module_qualified_blueprint_registration(tmp_path):
    (tmp_path / "application").mkdir(parents=True)
    (tmp_path / "application" / "__init__.py").write_text(
