@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-from models.symbols import Evidence, Relationship, Symbol
+from models.symbols import CallEdge, Evidence, Relationship, Symbol
 
 
 @dataclass
@@ -65,6 +65,7 @@ class RepositoryModel:
     symbols: list[Symbol] = field(default_factory=list)
     relationships: list[Relationship] = field(default_factory=list)
     framework_resolution: dict[str, Any] = field(default_factory=dict)
+    call_edges: list[CallEdge] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -98,6 +99,10 @@ class RepositoryModel:
                     ]
                     records.append(record_type(**values))
             filtered[key] = records
+        filtered["call_edges"] = [
+            item if isinstance(item, CallEdge) else CallEdge(**item)
+            for item in filtered.get("call_edges", [])
+        ]
         return cls(**filtered)
 
 

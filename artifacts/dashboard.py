@@ -257,6 +257,9 @@ def render_dashboard_html(
         learning_steps = '<p class="empty">No learning path steps available.</p>'
 
     overview = insights.summary or "No repository overview is available."
+    total_calls = len(model.call_edges)
+    resolved_calls = sum(edge.callee_id is not None for edge in model.call_edges)
+    average_confidence = sum(edge.confidence for edge in model.call_edges) / total_calls if total_calls else 0.0
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -354,6 +357,7 @@ def render_dashboard_html(
     <a href="#learning-path">Learning Path</a>
     <a href="#languages">Languages</a><a href="#frameworks">Frameworks</a>
     <a href="#framework-relationships">Framework Relationships</a><a href="#dependencies">Dependencies</a>
+    <a href="#call-graph">Call Graph</a>
   </nav>
   <main>
     <section id="overview">
@@ -390,6 +394,16 @@ def render_dashboard_html(
       <h2>Static Framework Relationships</h2>
       <p>Bounded source declarations only; not evidence of runtime activation or a call graph.</p>
       {_render_framework_relationships(model)}
+    </section>
+    <section id="call-graph">
+      <h2>Static Call Discovery</h2>
+      <p>Lexical calls are not evidence of runtime execution or reachability.</p>
+      <ul>
+        <li>Total call edges: {total_calls}</li>
+        <li>Resolved call edges: {resolved_calls}</li>
+        <li>Unresolved call edges: {total_calls - resolved_calls}</li>
+        <li>Average resolution confidence: {average_confidence:.2f}</li>
+      </ul>
     </section>
     <section id="dependencies">
       <h2>Dependencies</h2>

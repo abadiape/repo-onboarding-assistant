@@ -63,6 +63,34 @@ readable syntax still produces a module record.
 
 AST extraction is lexical and never imports or executes analyzed code.
 
+### Direct Python call discovery
+
+The scanner reuses the parsed AST, symbol catalog, import bindings, and
+relationship indexes to find call expressions. `call_graph.json` contains
+`nodes` as existing symbol ID strings and `edges` with `caller_id`,
+`callee_id`, the observed `callee_name`, repository-relative `file_path`,
+1-based `line_number`, `confidence`, and `resolution_type`. An unresolved
+callee has a null ID but retains its expression and location. Calls in
+declaration decorators, defaults, and annotations belong to the enclosing
+scope; module and class bodies use their existing symbol IDs.
+
+Local functions, imported symbols, class methods, `self`/`cls` receivers,
+and inherited methods are matched against the catalog. A single assignment
+from a known constructor or a class-annotated parameter can support a
+heuristic instance match; a resolved pytest fixture with a class-annotated
+parameter provides framework-assisted evidence. Reassigned or ambiguous
+receivers, unknown or multiple bases affecting inherited lookup, and dynamic
+expressions remain unresolved. External functions,
+dynamic dispatch, return types, and re-export chains are not inferred.
+The `CallConfidence` defaults in `analyzers/ast/call_resolver.py` centrally
+configure scores: exact 1.0, imported 0.8, framework-assisted 0.6,
+heuristic 0.3, and unresolved 0.0. These are static evidence levels, not
+probabilities. The dashboard reports totals, resolved and unresolved counts,
+and average confidence (0.0 for an empty graph). A call edge does not establish
+runtime execution, dispatch, order, or reachability.
+
+### Relationship details
+
 - Imports are direct observations. Local target resolution is unique-name
   matching, not Python runtime resolution. Imports without a unique local
   target use `unresolved:python:` plus the observed import name. Package names
@@ -351,6 +379,7 @@ By default, the skill writes to `outputs/`:
 | `learning_path.md` | Suggested sequence for becoming productive |
 | `repository_map.json` | Serialized `RepositoryModel`, including metadata, dependencies, directories, files, and detected patterns |
 | `repository_knowledge.json` | Symbols, unified relationships, framework and convention relationships grouped by type, resolver summaries, and unresolved declarations with source evidence |
+| `call_graph.json` | Static Python call edges and existing symbol IDs, including unresolved call expressions |
 | `repository_symbols.json` | Compatibility copy of `repository_knowledge.json` |
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
@@ -498,10 +527,9 @@ Generating artifacts writes to the selected output directory.
 ## AST Analysis Roadmap
 
 Milestones 6A and 6B provide Python AST inventory and static relationship
-resolution. Milestone 6C adds bounded framework and convention resolution
-described above. Milestone 6D remains future work for call-graph exploration. It is not
-implemented: current relationships do not represent arbitrary calls, execution
-order, reachability, or runtime traces.
+resolution. Milestone 6C adds bounded framework and convention resolution.
+Milestone 6D.1 adds lexical direct-call discovery, not execution order,
+reachability, or runtime traces.
 
 ## Future Enhancements
 

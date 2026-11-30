@@ -128,5 +128,6 @@ def scan_repository(
             dependency.name.casefold().replace("_", "-")
             for dependency in (*model.dependencies, *model.locked_dependencies)
         },
+        call_edges=model.call_edges,
     )
     return enrich_repository_model(model, analyzers)

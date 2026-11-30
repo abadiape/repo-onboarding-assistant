@@ -84,6 +84,10 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         description="Compatibility copy of repository_knowledge.json.",
     ))
     registry.register(Artifact(
+        name="call_graph.json", type=ArtifactType.JSON, path=str(out / "call_graph.json"),
+        description="Static Python call edges referencing repository symbol IDs.",
+    ))
+    registry.register(Artifact(
         name="architecture_summary.md",
         type=ArtifactType.MARKDOWN,
         path=str(out / "architecture_summary.md"),

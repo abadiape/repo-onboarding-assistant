@@ -9,7 +9,7 @@ from analyzers.ast.parser import Import, ParseResult
 from analyzers.ast.python import module_name
 from analyzers.ast.registry import DEFAULT_REGISTRY, ParserRegistry
 from models.models import RepositoryFile
-from models.symbols import Relationship, Symbol
+from models.symbols import CallEdge, Relationship, Symbol
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +18,7 @@ def collect_symbols(
     root: Path, files: list[RepositoryFile], registry: ParserRegistry = DEFAULT_REGISTRY,
     framework_resolution: dict[str, object] | None = None,
     framework_dependencies: set[str] | None = None,
+    call_edges: list[CallEdge] | None = None,
 ) -> tuple[list[Symbol], list[Relationship]]:
     symbols: list[Symbol] = []
     relationships: list[Relationship] = []
@@ -125,6 +126,6 @@ def collect_symbols(
     from analyzers.ast.relationship_resolver import resolve_relationships
 
     relationships.extend(resolve_relationships(
-        symbols, parsed, resolved_imports, framework_resolution, framework_dependencies,
+        symbols, parsed, resolved_imports, framework_resolution, framework_dependencies, call_edges,
     ))
     return symbols, relationships

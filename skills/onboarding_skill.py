@@ -187,6 +187,7 @@ def run_onboarding(
     repo_map_path = out / "repository_map.json"
     knowledge_path = out / "repository_knowledge.json"
     symbols_path = out / "repository_symbols.json"
+    call_graph_path = out / "call_graph.json"
     architecture_summary_path = out / "architecture_summary.md"
     architecture_map_path = out / "architecture_map.json"
     business_domains_path = out / "business_domains.md"
@@ -270,6 +271,16 @@ def run_onboarding(
     ) + "\n"
     for path in (knowledge_path, symbols_path):
         path.write_text(repository_knowledge, encoding="utf-8")
+    call_graph_path.write_text(
+        json.dumps({
+            "nodes": sorted(
+                {edge.caller_id for edge in model.call_edges}
+                | {edge.callee_id for edge in model.call_edges if edge.callee_id is not None}
+            ),
+            "edges": serialized_model["call_edges"],
+        }, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     architecture_summary_path.write_text(architecture_summary_md, encoding="utf-8")
     architecture_map_path.write_text(
         render_architecture_map_json(architecture), encoding="utf-8"
@@ -311,6 +322,7 @@ def run_onboarding(
     )
     artifact_names = [
         "summary.md", "learning_path.md", "repository_map.json", "repository_knowledge.json", "repository_symbols.json",
+        "call_graph.json",
         "architecture_summary.md", "architecture_map.json", "business_domains.md",
         "business_capabilities.md", "onboarding_priorities.md", "domain_map.json",
         "executive_summary.md", "critical_modules.md", "first_week_onboarding.md",
