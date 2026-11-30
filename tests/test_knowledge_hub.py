@@ -249,6 +249,39 @@ def test_framework_relationship_html_preserves_uncertainty_and_evidence():
     assert "http methods: GET" in html
 
 
+def test_framework_relationship_html_displays_known_empty_routes():
+    hub = _framework_hub({
+        "fastapi": {
+            "DECLARES_ROUTE": 3,
+            "HANDLES_ROUTE": 1,
+            "INCLUDES_ROUTER": 1,
+        },
+    })
+    relationships = hub["framework_relationships"]["frameworks"]["fastapi"]["items"]
+    declarations = [
+        item for item in relationships if item["relationship_type"] == "DECLARES_ROUTE"
+    ]
+    include = next(
+        item for item in relationships if item["relationship_type"] == "INCLUDES_ROUTER"
+    )
+    handler = next(
+        item for item in relationships if item["relationship_type"] == "HANDLES_ROUTE"
+    )
+    declarations[0]["framework_metadata"]["route"] = ""
+    declarations[1]["framework_metadata"]["route"] = None
+    declarations[2]["framework_metadata"]["route"] = "products/<int:product_id>/"
+    include["framework_metadata"]["route"] = ""
+    del handler["framework_metadata"]["route"]
+
+    html = render_knowledge_hub_html(hub)
+
+    assert 'route: &quot;&quot; (empty)' in html
+    assert 'route prefix: &quot;&quot; (no additional prefix)' in html
+    assert "route: products/&lt;int:product_id&gt;/" in html
+    assert "route: products/<int:product_id>/" not in html
+    assert "route: None" not in html
+
+
 def test_framework_relationship_empty_states_are_neutral():
     empty = _framework_hub({})
     empty_html = render_knowledge_hub_html(empty)

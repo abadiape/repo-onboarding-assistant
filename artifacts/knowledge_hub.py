@@ -49,15 +49,27 @@ def _framework_relationship_groups(
         entries = []
         for item_index, item in enumerate(grouped_items[relationship_type]):
             metadata = item.get("framework_metadata", {})
-            facts = [
-                f'{key.replace("_", " ")}: {", ".join(str(part) for part in value) if isinstance(value, list) else value}'
-                for key, value in metadata.items()
-                if key not in {
+            facts = []
+            for key, value in metadata.items():
+                if key in {
                     "framework", "resolver_id", "resolution_status",
                     "receiver_resolution_status",
-                }
-                and value not in (None, "", [])
-            ]
+                } or value is None or value == []:
+                    continue
+                if value == "":
+                    if key not in {"route", "route_name", "url_prefix"}:
+                        continue
+                    if key == "route" and relationship_type == "INCLUDES_ROUTER":
+                        facts.append('route prefix: "" (no additional prefix)')
+                    else:
+                        label = key.replace("_", " ")
+                        note = " (no additional prefix)" if key == "url_prefix" else " (empty)"
+                        facts.append(f'{label}: ""{note}')
+                    continue
+                facts.append(
+                    f'{key.replace("_", " ")}: '
+                    f'{", ".join(str(part) for part in value) if isinstance(value, list) else value}'
+                )
             evidence_details = "".join(
                 '<br><small>' + _e(
                     f'{evidence.get("path", "Source location unavailable")}:'
