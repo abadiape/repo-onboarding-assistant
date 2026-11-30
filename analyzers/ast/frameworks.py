@@ -208,6 +208,77 @@ def _literal_strings(node: ast.AST | None) -> list[str]:
     return []
 
 
+def _pytest_parameterization(
+    decorator: ast.Call,
+) -> tuple[list[str], int | None, dict[str, str], list[str]]:
+    names_node = decorator.args[0]
+    if isinstance(names_node, ast.Constant) and isinstance(names_node.value, str):
+        parameter_names = [
+            value.strip() for value in names_node.value.split(",") if value.strip()
+        ]
+        names_complete = True
+    elif isinstance(names_node, (ast.List, ast.Tuple)):
+        parameter_names = [
+            item.value for item in names_node.elts
+            if isinstance(item, ast.Constant) and isinstance(item.value, str)
+        ]
+        names_complete = all(
+            isinstance(item, ast.Constant) and isinstance(item.value, str)
+            for item in names_node.elts
+        )
+    else:
+        parameter_names = []
+        names_complete = False
+
+    values_node = decorator.args[1]
+    case_count = len(values_node.elts) if isinstance(values_node, (ast.List, ast.Tuple)) else None
+    indirect_keyword = next(
+        (keyword for keyword in decorator.keywords if keyword.arg == "indirect"),
+        None,
+    )
+    indirect_node = indirect_keyword.value if indirect_keyword is not None else None
+    warnings: list[str] = []
+    if not names_complete:
+        warnings.append(
+            "Parameter names are dynamic or partially dynamic; only literal names are retained."
+        )
+
+    if indirect_keyword is None:
+        supplies = {name: "direct" for name in parameter_names}
+    elif isinstance(indirect_node, ast.Constant) and indirect_node.value is False:
+        supplies = {name: "direct" for name in parameter_names}
+    elif isinstance(indirect_node, ast.Constant) and indirect_node.value is True:
+        supplies = {name: "indirect" for name in parameter_names}
+    elif isinstance(indirect_node, (ast.List, ast.Tuple)):
+        selected_names = {
+            item.value for item in indirect_node.elts
+            if isinstance(item, ast.Constant) and isinstance(item.value, str)
+        }
+        indirect_complete = all(
+            isinstance(item, ast.Constant) and isinstance(item.value, str)
+            for item in indirect_node.elts
+        )
+        supplies = {
+            name: (
+                "indirect" if name in selected_names
+                else "direct" if indirect_complete
+                else "uncertain"
+            )
+            for name in parameter_names
+        }
+        if not indirect_complete:
+            warnings.append(
+                "The indirect name list contains dynamic entries; other names are uncertain."
+            )
+    else:
+        supplies = {name: "uncertain" for name in parameter_names}
+        warnings.append(
+            "The indirect option is dynamic or unsupported; parameter supply is uncertain."
+        )
+
+    return parameter_names, case_count, supplies, warnings
+
+
 def _parameter_expressions(
     declaration: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> list[tuple[str, ast.AST]]:
@@ -707,19 +778,54 @@ class PytestResolver:
                     alias and target in fixture_nodes and target not in explicitly_named_fixtures
                 ):
                     fixtures[alias].append(context.by_id[target])
-        result: list[Relationship] = []
+        fixture_dependencies: list[Relationship] = []
         for symbol_id, (context, fixture_node) in fixture_nodes.items():
             fixture = context.by_id[symbol_id]
             for argument in (*fixture_node.args.posonlyargs, *fixture_node.args.args, *fixture_node.args.kwonlyargs):
                 matches = fixtures.get(argument.arg, [])
                 target = matches[0].id if len(matches) == 1 else f"unresolved:python:{argument.arg}"
                 status = "resolved" if len(matches) == 1 else "ambiguous" if len(matches) > 1 else "unresolved"
-                result.append(_framework_relationship(
-                fixture.id, target, "DEPENDS_ON_PROVIDER", 1.0 if len(matches) == 1 else 0.6,
+                fixture_dependencies.append(_framework_relationship(
+                    fixture.id, target, "DEPENDS_ON_PROVIDER", 1.0 if len(matches) == 1 else 0.6,
                     context, argument, self.framework, self.resolver_id, True,
                     declaration_kind="fixture_dependency", fixture=argument.arg,
                     resolution_status=status,
                 ))
+        result = list(fixture_dependencies)
+        fixture_uses: dict[tuple[str, str], Relationship] = {}
+
+        def add_fixture_use(
+            context: Context, consumer: Symbol, evidence_node: ast.AST,
+            fixture_name: str, declaration_source: str,
+        ) -> None:
+            matches = fixtures.get(fixture_name, [])
+            target = matches[0].id if len(matches) == 1 else f"unresolved:python:{fixture_name}"
+            status = "resolved" if len(matches) == 1 else "ambiguous" if len(matches) > 1 else "unresolved"
+            relationship = _framework_relationship(
+                consumer.id, target, "USES_FIXTURE",
+                1.0 if len(matches) == 1 else 0.6,
+                context, evidence_node, self.framework, self.resolver_id, True,
+                declaration_kind="fixture_use", fixture=fixture_name,
+                declaration_sources=[declaration_source],
+                resolution_status=status,
+            )
+            key = (consumer.id, target)
+            existing = fixture_uses.get(key)
+            if existing is None:
+                fixture_uses[key] = relationship
+                return
+
+            existing.evidence.extend(
+                evidence for evidence in relationship.evidence if evidence not in existing.evidence
+            )
+            sources = set(existing.framework_metadata.get("declaration_sources", []))
+            sources.update(relationship.framework_metadata["declaration_sources"])
+            existing.framework_metadata["declaration_sources"] = sorted(sources)
+            names = set(existing.framework_metadata.get("fixture_names", []))
+            names.update((str(existing.framework_metadata["fixture"]), fixture_name))
+            existing.framework_metadata["fixture_names"] = sorted(names)
+            existing.framework_metadata["fixture"] = min(names)
+
         for context in contexts:
             for node, symbol in context.declarations.items():
                 if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -733,6 +839,9 @@ class PytestResolver:
                 is_test = is_test_file and node.name.startswith("test")
                 if not is_test:
                     continue
+                parameterizations: list[
+                    tuple[ast.Call, list[str], int | None, dict[str, str], list[str]]
+                ] = []
                 for decorator in node.decorator_list:
                     if (
                         not isinstance(decorator, ast.Call)
@@ -740,42 +849,112 @@ class PytestResolver:
                         or len(decorator.args) < 2
                     ):
                         continue
-                    names_node = decorator.args[0]
-                    if isinstance(names_node, ast.Constant) and isinstance(names_node.value, str):
-                        parameter_names = [
-                            value.strip() for value in names_node.value.split(",") if value.strip()
-                        ]
-                    elif isinstance(names_node, (ast.List, ast.Tuple)):
-                        parameter_names = [
-                            item.value for item in names_node.elts
-                            if isinstance(item, ast.Constant) and isinstance(item.value, str)
-                        ]
-                    else:
-                        parameter_names = []
-                    values_node = decorator.args[1]
-                    case_count = len(values_node.elts) if isinstance(values_node, (ast.List, ast.Tuple)) else None
+                    names, case_count, supplies, warnings = _pytest_parameterization(decorator)
+                    parameterizations.append((decorator, names, case_count, supplies, warnings))
+
+                supply_states: dict[str, set[str]] = defaultdict(set)
+                for _, _, _, supplies, _ in parameterizations:
+                    for name, state in supplies.items():
+                        supply_states[name].add(state)
+                precedence = {"direct": 1, "uncertain": 2, "indirect": 3}
+                supply_by_name = {
+                    name: max(states, key=precedence.__getitem__)
+                    for name, states in supply_states.items()
+                }
+                conflicts = {
+                    name for name, states in supply_states.items() if len(states) > 1
+                }
+                for decorator, names, case_count, supplies, declaration_warnings in parameterizations:
+                    warnings = list(declaration_warnings)
+                    declaration_conflicts = conflicts.intersection(supplies)
+                    if declaration_conflicts:
+                        names = ", ".join(sorted(declaration_conflicts))
+                        warnings.append(
+                            f"Conflicting parameterization declarations for {names}; "
+                            "indirect semantics take precedence over uncertainty and direct supply."
+                        )
                     target = (
                         f"python:parameterization:{context.path}:{decorator.lineno}:{decorator.col_offset}"
                     )
                     result.append(_framework_relationship(
-                        symbol.id, target, "PARAMETRIZES_TEST", 1.0, context, decorator,
+                        symbol.id, target, "PARAMETRIZES_TEST",
+                        1.0 if not warnings else 0.6, context, decorator,
                         self.framework, self.resolver_id, True,
-                        declaration_kind="parameterized_test", parameter_names=parameter_names,
-                        case_count=case_count, resolution_status="resolved",
+                        declaration_kind="parameterized_test",
+                        parameter_names=names,
+                        case_count=case_count,
+                        resolution_status="partial" if warnings else "resolved",
+                        **({"classification_warnings": sorted(set(warnings))} if warnings else {}),
                     ))
+
                 for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
                     if argument.arg in {"self", "cls"}:
                         continue
-                    matches = fixtures.get(argument.arg, [])
-                    target = matches[0].id if len(matches) == 1 else f"unresolved:python:{argument.arg}"
-                    status = "resolved" if len(matches) == 1 else "ambiguous" if len(matches) > 1 else "unresolved"
-                    result.append(_framework_relationship(
-                        symbol.id, target, "USES_FIXTURE", 1.0 if len(matches) == 1 else 0.6,
-                        context, argument, self.framework, self.resolver_id, True,
-                        declaration_kind="fixture_use", fixture=argument.arg,
-                        resolution_status=status,
-                    ))
+                    supply = supply_by_name.get(argument.arg)
+                    if supply in {"direct", "uncertain"}:
+                        continue
+                    if supply == "indirect":
+                        add_fixture_use(context, symbol, argument, argument.arg, "indirect_parameter")
+                    else:
+                        add_fixture_use(context, symbol, argument, argument.arg, "function_parameter")
+
+                for decorator in node.decorator_list:
+                    if (
+                        not isinstance(decorator, ast.Call)
+                        or _qualified(context, decorator.func) != "pytest.mark.usefixtures"
+                    ):
+                        continue
+                    for fixture_node in decorator.args:
+                        fixture_name = _literal_string(fixture_node)
+                        if fixture_name:
+                            add_fixture_use(context, symbol, decorator, fixture_name, "usefixtures")
+        result.extend(fixture_uses.values())
         return result
+
+    def diagnostics(self, contexts: list[Context]) -> list[dict[str, object]]:
+        if not self.detect(contexts):
+            return []
+        warnings: list[dict[str, object]] = []
+        for context in contexts:
+            for node, _ in context.declarations.items():
+                if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
+                path = Path(context.path)
+                is_test_file = (
+                    any(part in {"test", "tests"} for part in path.parts[:-1])
+                    or path.name.startswith("test_")
+                    or path.name.endswith("_test.py")
+                )
+                if not (is_test_file and node.name.startswith("test")):
+                    continue
+                for decorator in node.decorator_list:
+                    if not isinstance(decorator, ast.Call):
+                        continue
+                    function = _qualified(context, decorator.func)
+                    messages: list[str] = []
+                    if function == "pytest.mark.parametrize" and len(decorator.args) >= 2:
+                        *_, declaration_warnings = _pytest_parameterization(decorator)
+                        messages.extend(declaration_warnings)
+                    elif function == "pytest.mark.usefixtures":
+                        if (
+                            not decorator.args
+                            or any(not _literal_string(argument) for argument in decorator.args)
+                            or decorator.keywords
+                        ):
+                            messages.append(
+                                "Skipped dynamic or malformed pytest.mark.usefixtures arguments; "
+                                "only literal fixture names are resolved."
+                            )
+                    for message in messages:
+                        evidence = context.evidence(decorator, self.resolver_id)
+                        warnings.append({
+                            "framework": self.framework,
+                            "resolver_id": self.resolver_id,
+                            "path": evidence.path,
+                            "line": evidence.line,
+                            "message": message,
+                        })
+        return warnings[:20]
 
 
 class StaticRegistrationResolver:

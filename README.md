@@ -106,9 +106,11 @@ Static declarations do not prove runtime activation.
   `ROOT_URLCONF` references. Dynamic URL lists and settings evaluation are
   not followed.
 - **pytest:** imported `pytest.fixture` decorators and aliases, fixture
-  parameters, fixture dependencies, and literal `pytest.mark.parametrize`
-  names and case counts. These relationships aid test navigation, not coverage
-  assessment.
+  parameters and dependencies, literal `pytest.mark.usefixtures` names, and
+  literal `pytest.mark.parametrize` names and case counts. Directly
+  parameterized names are not treated as fixtures; names selected by literal
+  `indirect` options are. Dynamic indirect configuration is retained as partial
+  evidence. These relationships aid test navigation, not coverage assessment.
 - **Named static registrations:** `register`, `add`, and two-argument `bind`
   calls on receivers named `registry`, `container`, `router`, or `provider`,
   including names ending with those terms after an underscore.
