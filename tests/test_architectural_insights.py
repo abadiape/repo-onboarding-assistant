@@ -196,16 +196,24 @@ def test_end_to_end_architectural_artifacts_story_and_hub(tmp_path):
 
     expected = {
         "entry_points.json", "architectural_hotspots.json", "execution_flows.json",
-        "call_flow_report.md", "repository_story.md",
+        "architectural_flows.json", "call_flow_report.md", "repository_story.md",
     }
     assert expected <= {item.name for item in result.artifacts}
     entry_points = json.loads((out / "entry_points.json").read_text())
     hotspots = json.loads((out / "architectural_hotspots.json").read_text())
     flows = json.loads((out / "execution_flows.json").read_text())
+    architectural_flows = json.loads((out / "architectural_flows.json").read_text())
     hub = json.loads((out / "knowledge_hub.json").read_text())
+    assert architectural_flows
     assert any(item["type"] == "FastAPI Route" for item in entry_points["entry_points"])
     assert any("fan-out" in item["reason"] for item in hotspots["hotspots"])
     assert any("checkout_service" in flow["narrative"] for flow in flows["flows"])
+    assert sum(flow["family_size"] for flow in architectural_flows) == len(flows["flows"])
+    assert architectural_flows == hub["architecture"]["architectural_flows"]
+    assert all({
+        "title", "purpose", "representative_path", "activities", "evidence_paths",
+        "flow_family_id", "family_size", "common_prefix", "unique_suffixes", "confidence",
+    } <= set(flow) for flow in architectural_flows)
     assert {
         "entry_points", "critical_components", "architectural_hotspots",
         "resolved_execution_flows",
@@ -216,5 +224,11 @@ def test_end_to_end_architectural_artifacts_story_and_hub(tmp_path):
         "Entry Points", "Critical Components", "Architectural Hotspots",
         "Main Execution Flows", "Suggested Learning Path",
     })
+    assert html.index("<h2>Entry Points</h2>") < html.index("<h2>Architectural Flows</h2>")
+    assert html.index("<h2>Architectural Flows</h2>") < html.index("<h2>Main Execution Flows</h2>")
+    assert "Representative path:" in html
+    artifact = (out / "architectural_flows.json").read_bytes()
+    run_onboarding(repo, out)
+    assert (out / "architectural_flows.json").read_bytes() == artifact
     assert "Architectural Overview" in (out / "repository_story.md").read_text()
     assert "checkout_service" in (out / "call_flow_report.md").read_text()

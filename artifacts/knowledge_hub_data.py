@@ -10,6 +10,7 @@ from analyzers.architectural_insights import (
     analyze_architectural_insights,
 )
 from analyzers.business_insights import first_week_onboarding_plan
+from analyzers.flow_synthesis import FlowSynthesizer
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import repository_purpose, technical_topics
 from models.architecture_model import ArchitectureModel
@@ -90,6 +91,10 @@ def build_knowledge_hub(
     """Aggregate analyzer results without reading generated Markdown."""
     architectural_insights = architectural_insights or analyze_architectural_insights(
         model, architecture, archetype,
+    )
+    synthesizer = FlowSynthesizer()
+    architectural_flows = synthesizer.generate_flows(
+        synthesizer.build_families(architectural_insights.execution_flows)
     )
     components = {item.id: item.name for item in architecture.components}
     relationships = [
@@ -241,6 +246,7 @@ def build_knowledge_hub(
             ],
             "architectural_hotspots": architectural_insights.hotspots,
             "resolved_execution_flows": architectural_insights.execution_flows,
+            "architectural_flows": [asdict(flow) for flow in architectural_flows],
             "dependency_overview": architectural_insights.dependency_overview,
             "suggested_learning_path": architectural_insights.learning_path,
             "observations": observations,

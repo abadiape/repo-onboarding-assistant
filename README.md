@@ -288,6 +288,16 @@ do not prove runtime reachability, ordering, or complete business
 behavior. `repository_story.md` and the Knowledge Hub present these findings
 with learning paths adapted to the detected repository archetype.
 
+`architectural_flows.json` groups these bounded paths by their first
+non-orchestration symbol after common entry-point wrappers. It retains the
+original paths as evidence, a representative path, ordered activity labels,
+and a structural prefix-length confidence (not runtime or semantic
+confidence). Counts include paths from distinct entry-point declarations,
+even when those paths are identical. These heuristic summaries do not establish
+runtime behavior or a sequence across branches. Exact utility names are
+filtered conservatively; callers can replace or disable the default list via
+`FlowSynthesizer(utility_symbols=...)` when those names have domain meaning.
+
 ### Domain Discovery
 
 Repository archetype classification uses bounded README and manifest
@@ -474,6 +484,7 @@ By default, the skill writes to `outputs/`:
 | `repository_symbols.json` | Compatibility copy of `repository_knowledge.json` |
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
+| `architectural_flows.json` | Deterministic flow families, representative activities, and original static call-path evidence |
 | `business_domains.md` | Inferred responsibilities, value, impact, starting modules, learning guidance, and expandable evidence |
 | `business_capabilities.md` | Capabilities grouped by business workflow and inferred external ownership boundaries |
 | `onboarding_priorities.md` | Suggested one-week business-first learning order and areas to defer |
