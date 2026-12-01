@@ -310,7 +310,7 @@ archetype evidence. Its catalog-driven stages describe architectural
 progression—not call order—and workflows require multiple capabilities and
 independent evidence. Descriptions and confidence are deterministic heuristics,
 not AI summaries or runtime claims; the Knowledge Hub presents these workflows
-between Architectural Capabilities and Architectural Findings.
+after Architectural Capabilities.
 
 ### Evidence Fusion and Architectural Findings
 
@@ -330,8 +330,26 @@ Capabilities also retain structured reasoning chains alongside their original
 evidence and confidence.
 These scores are deterministic heuristics, not probabilities, independent
 statistical evidence, runtime proof, or a ranking of workflows. The Knowledge
-Hub displays a concise evidence summary between Domain Workflows and
-Architectural Flows; the JSON retains the complete links and evidence.
+Hub displays a concise evidence summary before Architectural Capabilities;
+the JSON retains the complete links and evidence.
+
+### Onboarding prioritization
+
+`onboarding_narrative.json` ranks the existing workflows, capabilities,
+findings, and source files for a new contributor. The Knowledge Hub opens with
+an overview and offers **Start Here** and **Learning Path** views. For example,
+a repository analysis tool may suggest its repository-understanding workflow,
+repository analysis capability, and a related finding, followed by stages for
+foundations, architecture, and generated knowledge.
+
+The deterministic score combines foundational name cues, confidence, diversity
+of evidence types, linked coverage, static centrality, and entry-point signals.
+Each recommendation includes its score, contributing factors, and evidence.
+These scores are onboarding heuristics, not probabilities, runtime measurements,
+or a claim that one design is better. The progression groups ranked workflows
+and capabilities by broad name cues; missing or sparse evidence can produce
+fewer stages. Source-file recommendations exclude test, vendor, and generated
+paths. See the architecture artifacts for complete evidence and limitations.
 
 ### Domain Discovery
 
@@ -522,6 +540,8 @@ By default, the skill writes to `outputs/`:
 | `architectural_flows.json` | Deterministic flow families, representative activities, and original static call-path evidence |
 | `architectural_capabilities.json` | Deterministic capability inventory with confidence, source references, and matching evidence |
 | `architectural_workflows.json` | Deterministic, multi-capability system workflows with ordered stages and supporting evidence |
+| `architectural_findings.json` | Evidence-backed architectural findings and reasoning chains |
+| `onboarding_narrative.json` | Ranked recommendations, explanations, and a staged learning path |
 | `business_domains.md` | Inferred responsibilities, value, impact, starting modules, learning guidance, and expandable evidence |
 | `business_capabilities.md` | Capabilities grouped by business workflow and inferred external ownership boundaries |
 | `onboarding_priorities.md` | Suggested one-week business-first learning order and areas to defer |

@@ -19,6 +19,7 @@ from analyzers.evidence_fusion import (
 )
 from analyzers.business_insights import first_week_onboarding_plan
 from analyzers.flow_synthesis import FlowSynthesizer
+from analyzers.onboarding_prioritization import build_candidate_inventory, generate_onboarding_narrative
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import repository_purpose, technical_topics
 from models.architecture_model import ArchitectureModel
@@ -168,6 +169,14 @@ def build_knowledge_hub(
         purpose = architecture.description.strip()
     elif archetype and archetype.archetype == RepositoryArchetype.BUSINESS_APPLICATION and not narrative.primary_domains:
         purpose = repository_purpose(model, purpose)
+    workflow_data = workflows_to_dict(domain_workflows)
+    finding_data = findings_to_dict(findings)
+    inventory = build_candidate_inventory(
+        finding_data, workflow_data, capability_data,
+        [asdict(flow) for flow in architectural_flows],
+        architectural_insights.entry_points, architectural_insights.hotspots, artifact_names,
+    )
+    onboarding_narrative = generate_onboarding_narrative(model.repository_name, purpose, inventory)
     workflow_edges = [
         {"source": workflow.name, "target": domain, "label": "associated with"}
         for workflow in narrative.workflows for domain in workflow.domains
@@ -254,6 +263,7 @@ def build_knowledge_hub(
         }
     return {
         "schema_version": 1,
+        "onboarding_narrative": asdict(onboarding_narrative),
         **({"repository_archetype": archetype.to_dict()} if archetype else {}),
         "technical_topics": [asdict(item) for item in topics],
         "api_inventory": model.api_inventory,
@@ -289,9 +299,9 @@ def build_knowledge_hub(
             "resolved_execution_flows": architectural_insights.execution_flows,
             "architectural_flows": [asdict(flow) for flow in architectural_flows],
             "architectural_capabilities": capability_data,
-            "domain_workflows": workflows_to_dict(domain_workflows),
+            "domain_workflows": workflow_data,
             "evidence_inventory": [asdict(item) for item in evidence_inventory],
-            "architectural_findings": findings_to_dict(findings),
+            "architectural_findings": finding_data,
             "dependency_overview": architectural_insights.dependency_overview,
             "suggested_learning_path": architectural_insights.learning_path,
             "observations": observations,

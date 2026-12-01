@@ -215,6 +215,52 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     """Render a self-contained HTML document from a knowledge hub model."""
     overview = hub["overview"]
     days = hub["learning_path"]
+    onboarding = hub.get("onboarding_narrative", {})
+
+    def ranked_list(items: list[dict[str, Any]]) -> str:
+        if not items:
+            return '<p class="empty">No evidence-backed recommendations were inferred.</p>'
+        return '<ol>' + "".join(
+            '<li>'
+            f'<strong>{_e(item["name"])}</strong> ({_e(item["type"])}, score {_e(item["score"])})'
+            f'<p>{_e(item["justification"])}</p>'
+            + (
+                '<p><strong>Evidence:</strong> '
+                + _e(", ".join(f'{record["type"]}: {record["name"]}' for record in item["evidence"][:5]))
+                + '</p>'
+                if item.get("evidence") else ""
+            ) + '</li>'
+            for item in items
+        ) + '</ol>'
+
+    start_here_section = (
+        '<section id="start-here"><h2>Start Here</h2>'
+        '<p class="notice">Deterministic onboarding-value heuristics, not probabilities or runtime measurements. '
+        'Follow the evidence in Architecture for details.</p>'
+        f'<div class="card"><p>{_e(onboarding.get("summary", ""))}</p>'
+        f'{ranked_list(onboarding.get("start_here", []))}</div>'
+        '<div class="grid block">'
+        + "".join(
+            f'<article class="card"><h3>{_e(title)}</h3>{ranked_list(onboarding.get(key, [])[:5])}</article>'
+            for title, key in (
+                ("Priority Workflows", "priority_workflows"),
+                ("Priority Capabilities", "priority_capabilities"),
+                ("Important Findings", "priority_findings"),
+                ("Critical Components", "critical_components"),
+            )
+        )
+        + '</div><p><a href="#architecture">Explore architectural evidence</a></p></section>'
+    )
+    learning_path_section = (
+        '<section id="learning-path"><h2>Learning Path</h2>'
+        '<p class="notice">A suggested progression based on ranked architectural evidence.</p><div class="stack">'
+        + ("".join(
+            f'<article class="card"><h3>Stage {_e(stage["order"])}: {_e(stage["title"])}</h3>'
+            f'<p>{_e(stage["description"])}</p>{ranked_list(stage["related_items"])}</article>'
+            for stage in onboarding.get("learning_path", [])
+        ) or '<p class="empty">No evidence-backed learning stages were inferred.</p>')
+        + '</div></section>'
+    )
     focus = _list(overview["business_focus"], "No business focus inferred; confirm priorities with a maintainer.")
     starts = _list(overview["starting_areas"], "Ask a maintainer for the most important workflow.", ordered=True)
     modules = hub["critical_modules"]
@@ -531,15 +577,15 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         '<div class="block"><h2>Entry Points</h2><p class="notice">Detected statically from framework relationships, Python declarations, and repository conventions.'
         f'{_e(entry_point_notice)}</p>'
         f'<div class="grid">{entry_point_cards}</div></div>'
+        '<div class="block"><h2>Architectural Findings</h2>'
+        '<p class="notice">Existing workflows explained by linked evidence; confidence is a heuristic, not a probability or ranking. See architectural_findings.json for full evidence and reasoning.</p>'
+        f'<div class="grid">{finding_cards}</div></div>'
         '<div class="block"><h2>Architectural Capabilities</h2>'
         '<p class="notice">Deterministic capability matches supported by multiple independent evidence types; confidence is a heuristic, not a probability.</p>'
         f'<div class="grid">{capability_cards}</div></div>'
         '<div class="block"><h2>Domain Workflows</h2>'
         '<p class="notice">Deterministic, evidence-based summaries of how repository capabilities combine into system-level activities; confidence is a heuristic, not a probability.</p>'
         f'<div class="grid">{workflow_cards}</div></div>'
-        '<div class="block"><h2>Architectural Findings</h2>'
-        '<p class="notice">Existing workflows explained by linked evidence; confidence is a heuristic, not a probability or ranking. See architectural_findings.json for full evidence and reasoning.</p>'
-        f'<div class="grid">{finding_cards}</div></div>'
         '<div class="block"><h2>Architectural Flows</h2>'
         '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe the representative path, not a sequence across all evidence.</p>'
         f'<div class="grid">{architectural_flow_cards}</div></div>'
@@ -641,6 +687,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     return template.substitute(
         title=_e(overview["repository_name"]), purpose=_e(overview["purpose"]),
         overview_heading=overview_heading, notice=notice, overview_cards=overview_cards,
+        start_here_section=start_here_section, learning_path_section=learning_path_section,
         overview_extra=overview_extra, business_nav=business_nav, business_section=business_section,
         modules_nav=modules_nav, modules_section=modules_section, visual_nav=visual_nav, visual_section=visual_section,
         api_nav=api_nav, api_section=api_section,
