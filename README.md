@@ -298,6 +298,12 @@ runtime behavior or a sequence across branches. Exact utility names are
 filtered conservatively; callers can replace or disable the default list via
 `FlowSynthesizer(utility_symbols=...)` when those names have domain meaning.
 
+`architectural_capabilities.json` provides deterministic, onboarding-oriented
+capability inferences grounded in multiple evidence types, including source
+modules, symbols, generated artifacts, architectural flows, and repository
+archetype. Each capability includes its matching evidence and heuristic
+confidence; it does not imply runtime execution or business workflow discovery.
+
 ### Domain Discovery
 
 Repository archetype classification uses bounded README and manifest
@@ -485,6 +491,7 @@ By default, the skill writes to `outputs/`:
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
 | `architectural_flows.json` | Deterministic flow families, representative activities, and original static call-path evidence |
+| `architectural_capabilities.json` | Deterministic capability inventory with confidence, source references, and matching evidence |
 | `business_domains.md` | Inferred responsibilities, value, impact, starting modules, learning guidance, and expandable evidence |
 | `business_capabilities.md` | Capabilities grouped by business workflow and inferred external ownership boundaries |
 | `onboarding_priorities.md` | Suggested one-week business-first learning order and areas to defer |

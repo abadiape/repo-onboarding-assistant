@@ -422,6 +422,30 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         '</article>'
         for item in architecture.get("architectural_flows", [])
     ) or '<p class="empty">No architectural flow families were identified.</p>'
+    capability_cards = "".join(
+        f'<article class="card"><h3>{_e(item["name"])}</h3>'
+        f'<p>{_e(item["description"])}</p>'
+        f'<p><strong>Confidence:</strong> {_e(format(item["confidence"], ".0%"))}</p>'
+        + (
+            '<p><strong>Evidence sources:</strong> '
+            + _e(", ".join(
+                f'{record["type"]}: {record["source"]}'
+                for record in item.get("evidence", [])[:4]
+            ) or ", ".join(item.get("inferred_from", []))) + '</p>'
+        )
+        + (
+            '<p><strong>Modules:</strong> '
+            + _e(", ".join(item.get("source_modules", [])[:3])) + '</p>'
+            if item.get("source_modules") else ""
+        )
+        + (
+            '<p><strong>Related architectural flows:</strong> '
+            + _e(", ".join(item.get("source_flows", [])[:3])) + '</p>'
+            if item.get("source_flows") else ""
+        )
+        + '</article>'
+        for item in architecture.get("architectural_capabilities", [])
+    ) or '<p class="empty">No architectural capabilities were inferred from multiple evidence sources.</p>'
     dependency_overview = architecture.get("dependency_overview", {})
     dependency_text = (
         f'<p><strong>Frameworks:</strong> {_e(", ".join(dependency_overview.get("frameworks", [])) or "Not detected")}</p>'
@@ -459,6 +483,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         '<div class="block"><h2>Entry Points</h2><p class="notice">Detected statically from framework relationships, Python declarations, and repository conventions.'
         f'{_e(entry_point_notice)}</p>'
         f'<div class="grid">{entry_point_cards}</div></div>'
+        '<div class="block"><h2>Architectural Capabilities</h2>'
+        '<p class="notice">Deterministic capability matches supported by multiple independent evidence types; confidence is a heuristic, not a probability.</p>'
+        f'<div class="grid">{capability_cards}</div></div>'
         '<div class="block"><h2>Architectural Flows</h2>'
         '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe the representative path, not a sequence across all evidence.</p>'
         f'<div class="grid">{architectural_flow_cards}</div></div>'
