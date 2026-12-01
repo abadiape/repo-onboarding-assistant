@@ -14,6 +14,9 @@ from analyzers.architectural_capabilities import (
     discover_architectural_capabilities,
 )
 from analyzers.domain_workflows import discover_domain_workflows, workflows_to_dict
+from analyzers.evidence_fusion import (
+    capability_reasoning_chains, collect_evidence, findings_to_dict, generate_findings,
+)
 from analyzers.business_insights import first_week_onboarding_plan
 from analyzers.flow_synthesis import FlowSynthesizer
 from analyzers.repository_relevance import classify_path
@@ -121,6 +124,19 @@ def build_knowledge_hub(
         architectural_insights.entry_points,
         architectural_insights.hotspots,
     )
+    evidence_inventory = collect_evidence(
+        model, architecture, architectural_capabilities, domain_workflows,
+        [asdict(flow) for flow in architectural_flows], archetype, artifact_names,
+        architectural_insights.entry_points, architectural_insights.hotspots,
+        architectural_insights.dependency_overview, architectural_insights.execution_flows,
+    )
+    findings = generate_findings(evidence_inventory, architectural_capabilities, domain_workflows)
+    capability_chains = capability_reasoning_chains(evidence_inventory, architectural_capabilities)
+    capability_data = capabilities_to_dict(architectural_capabilities)
+    for capability in capability_data:
+        chain = capability_chains.get(capability["name"])
+        if chain is not None:
+            capability["reasoning_chain"] = asdict(chain)
     components = {item.id: item.name for item in architecture.components}
     relationships = [
         {"source": components[item.source], "target": components[item.target], "label": item.type,
@@ -272,8 +288,10 @@ def build_knowledge_hub(
             "architectural_hotspots": architectural_insights.hotspots,
             "resolved_execution_flows": architectural_insights.execution_flows,
             "architectural_flows": [asdict(flow) for flow in architectural_flows],
-            "architectural_capabilities": capabilities_to_dict(architectural_capabilities),
+            "architectural_capabilities": capability_data,
             "domain_workflows": workflows_to_dict(domain_workflows),
+            "evidence_inventory": [asdict(item) for item in evidence_inventory],
+            "architectural_findings": findings_to_dict(findings),
             "dependency_overview": architectural_insights.dependency_overview,
             "suggested_learning_path": architectural_insights.learning_path,
             "observations": observations,

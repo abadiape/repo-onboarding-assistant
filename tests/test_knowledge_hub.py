@@ -162,6 +162,20 @@ def test_domain_workflow_cards_render_between_capabilities_and_flows():
     assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Flows</h2>")
 
 
+def test_findings_render_in_order_and_escape_evidence():
+    hub = _framework_hub({})
+    hub["architecture"]["architectural_findings"] = [{
+        "title": "<Finding>", "description": "Explains <analysis>.", "confidence": 0.75,
+        "evidence_sources": [{"type": "module", "name": "<scan.py>"}],
+        "related_capabilities": ["<Capability>"], "related_workflows": ["Workflow"],
+    }]
+    html = render_knowledge_hub_html(hub)
+    assert "&lt;Finding&gt;" in html and "&lt;scan.py&gt;" in html
+    assert "&lt;Capability&gt;" in html and "75%" in html
+    assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Findings</h2>")
+    assert html.index("<h2>Architectural Findings</h2>") < html.index("<h2>Architectural Flows</h2>")
+
+
 def test_flow_diagram_explains_components_and_relationship_evidence():
     model = RepositoryModel(repository_name="example")
     architecture = ArchitectureModel(

@@ -280,6 +280,7 @@ def test_run_onboarding_end_to_end(tmp_path):
         "architectural_flows.json",
         "architectural_capabilities.json",
         "architectural_workflows.json",
+        "architectural_findings.json",
         "call_flow_report.md",
         "business_domains.md",
         "business_capabilities.md",
@@ -377,11 +378,39 @@ def test_run_onboarding_end_to_end(tmp_path):
     )
     assert dashboard_artifact["type"] == "html"
     hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
+    assert json.loads((out / "architectural_findings.json").read_text(encoding="utf-8")) == hub["architecture"]["architectural_findings"]
     assert hub["overview"]["repository_name"] == "sample"
     assert len(hub["learning_path"]) == 5
     domain_map = json.loads((out / "domain_map.json").read_text(encoding="utf-8"))
     assert hub["business_domains"] == domain_map["business_insights"]["domain_impacts"]
     assert (out / "knowledge_hub.html").read_text(encoding="utf-8").count('class="card day"') == 5
+
+
+def test_fusion_artifacts_are_reproducible_for_a_repository(tmp_path):
+    repo = tmp_path / "source"
+    (repo / "analyzers").mkdir(parents=True)
+    (repo / "analyzers" / "repository_scan.py").write_text(
+        "def scan_repository():\n    return []\n", encoding="utf-8",
+    )
+    (repo / "analyzers" / "symbols.py").write_text(
+        "def discover_symbols():\n    return []\n", encoding="utf-8",
+    )
+    outputs = [tmp_path / "first", tmp_path / "second"]
+    for output in outputs:
+        run_onboarding(repo, output)
+    first = (outputs[0] / "architectural_findings.json").read_text(encoding="utf-8")
+    assert first == (outputs[1] / "architectural_findings.json").read_text(encoding="utf-8")
+    findings = json.loads(first)
+    assert findings
+    repository = next(item for item in findings if "Repository Understanding" in item["title"])
+    assert any(item["name"] == "analyzers/repository_scan.py" for item in repository["evidence_sources"])
+    assert repository["evidence_links"] and repository["reasoning_chain"]["reasoning_steps"]
+    hub = json.loads((outputs[0] / "knowledge_hub.json").read_text(encoding="utf-8"))
+    assert hub["architecture"]["architectural_findings"] == findings
+    capabilities = json.loads((outputs[0] / "architectural_capabilities.json").read_text(encoding="utf-8"))
+    repository_capability = next(item for item in capabilities if item["name"] == "Repository Analysis")
+    assert repository_capability["reasoning_chain"]["supporting_evidence"]
+    assert "Architectural Findings" in (outputs[0] / "knowledge_hub.html").read_text(encoding="utf-8")
 
 
 def test_onboarding_writes_discovered_relationships_to_artifacts(tmp_path):

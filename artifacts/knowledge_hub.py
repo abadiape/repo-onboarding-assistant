@@ -31,6 +31,21 @@ def _e(value: object) -> str:
     return escape(str(value), quote=True)
 
 
+def _evidence_summary(records: list[dict[str, Any]], name_key: str) -> str:
+    """Show one representative of each source type without truncating names."""
+    examples = {}
+    for record in records:
+        kind = record.get("type", "")
+        name = record.get(name_key, "").split(" ::", 1)[0]
+        if kind not in {"capability", "workflow"} and name:
+            examples.setdefault(kind, name)
+    return ", ".join(
+        f"{kind}: {examples[kind]}"
+        for kind in ("module", "artifact", "flow", "symbol", "entry_point", "hotspot", "archetype")
+        if kind in examples
+    ) or "None"
+
+
 def _relationship_label(relationship_type: str) -> str:
     return _RELATIONSHIP_LABELS.get(
         relationship_type,
@@ -458,10 +473,27 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         )
         + '<p><strong>Contributing capabilities:</strong> '
         + _e(", ".join(item.get("capabilities", [])) or "Not inferred") + '</p>'
+        + (
+            '<p><strong>Supporting evidence:</strong> '
+            + _e(_evidence_summary(item["evidence"], "source")) + '</p>'
+            if item.get("evidence") else ""
+        )
         + f'<p><strong>Confidence:</strong> {_e(format(item["confidence"], ".0%"))}</p>'
         + '</article>'
         for item in architecture.get("domain_workflows", [])
     ) or '<p class="empty">No domain workflows were inferred from multiple capabilities and evidence sources.</p>'
+    finding_cards = "".join(
+        f'<article class="card"><h3>{_e(item["title"])}</h3>'
+        f'<p>{_e(item["description"])}</p>'
+        f'<p><strong>Confidence:</strong> {_e(format(item["confidence"], ".0%"))}</p>'
+        '<p><strong>Supporting evidence:</strong> '
+        + _e(_evidence_summary(item.get("evidence_sources", []), "name")) + '</p>'
+        '<p><strong>Related capabilities:</strong> '
+        + _e(", ".join(item.get("related_capabilities", [])) or "None") + '</p>'
+        '<p><strong>Related workflows:</strong> '
+        + _e(", ".join(item.get("related_workflows", [])) or "None") + '</p></article>'
+        for item in architecture.get("architectural_findings", [])
+    ) or '<p class="empty">No architectural findings have sufficient linked evidence.</p>'
     dependency_overview = architecture.get("dependency_overview", {})
     dependency_text = (
         f'<p><strong>Frameworks:</strong> {_e(", ".join(dependency_overview.get("frameworks", [])) or "Not detected")}</p>'
@@ -505,6 +537,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         '<div class="block"><h2>Domain Workflows</h2>'
         '<p class="notice">Deterministic, evidence-based summaries of how repository capabilities combine into system-level activities; confidence is a heuristic, not a probability.</p>'
         f'<div class="grid">{workflow_cards}</div></div>'
+        '<div class="block"><h2>Architectural Findings</h2>'
+        '<p class="notice">Existing workflows explained by linked evidence; confidence is a heuristic, not a probability or ranking. See architectural_findings.json for full evidence and reasoning.</p>'
+        f'<div class="grid">{finding_cards}</div></div>'
         '<div class="block"><h2>Architectural Flows</h2>'
         '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe the representative path, not a sequence across all evidence.</p>'
         f'<div class="grid">{architectural_flow_cards}</div></div>'
