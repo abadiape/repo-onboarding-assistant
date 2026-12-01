@@ -181,20 +181,28 @@ def test_onboarding_writes_capability_artifact_and_renders_hub(tmp_path):
     result = run_onboarding(repo, out)
     artifact_names = {artifact.name for artifact in result.artifacts}
     assert "architectural_capabilities.json" in artifact_names
+    assert "architectural_workflows.json" in artifact_names
 
     capabilities_path = out / "architectural_capabilities.json"
+    workflows_path = out / "architectural_workflows.json"
     capabilities = json.loads(capabilities_path.read_text(encoding="utf-8"))
+    workflows = json.loads(workflows_path.read_text(encoding="utf-8"))
     hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
     assert capabilities == hub["architecture"]["architectural_capabilities"]
+    assert workflows == hub["architecture"]["domain_workflows"]
     repository_analysis = next(item for item in capabilities if item["name"] == "Repository Analysis")
     assert repository_analysis["source_modules"]
     assert repository_analysis["source_symbols"]
     html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
     assert "Architectural Capabilities" in html
+    assert "Domain Workflows" in html
     assert "Evidence sources:" in html
     assert html.index("<h2>Entry Points</h2>") < html.index("<h2>Architectural Capabilities</h2>")
-    assert html.index("<h2>Architectural Capabilities</h2>") < html.index("<h2>Architectural Flows</h2>")
+    assert html.index("<h2>Architectural Capabilities</h2>") < html.index("<h2>Domain Workflows</h2>")
+    assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Flows</h2>")
 
     original = capabilities_path.read_bytes()
+    original_workflows = workflows_path.read_bytes()
     run_onboarding(repo, out)
     assert capabilities_path.read_bytes() == original
+    assert workflows_path.read_bytes() == original_workflows

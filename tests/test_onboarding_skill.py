@@ -279,6 +279,7 @@ def test_run_onboarding_end_to_end(tmp_path):
         "execution_flows.json",
         "architectural_flows.json",
         "architectural_capabilities.json",
+        "architectural_workflows.json",
         "call_flow_report.md",
         "business_domains.md",
         "business_capabilities.md",

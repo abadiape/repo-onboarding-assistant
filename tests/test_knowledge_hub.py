@@ -122,6 +122,46 @@ def test_architectural_flow_cards_escape_symbols_and_show_empty_activities():
     assert "2 execution paths" in html
 
 
+def test_domain_workflow_cards_render_between_capabilities_and_flows():
+    hub = _framework_hub({})
+    hub["architecture"]["domain_workflows"] = [{
+        "id": "workflow-repository-understanding",
+        "name": "<Repository Understanding Workflow>",
+        "description": "Builds understanding from <evidence>.",
+        "confidence": 0.92,
+        "stages": [{
+            "order": 1,
+            "title": "Repository Scanning",
+            "description": "Inventory source files.",
+            "contributing_capabilities": ["Repository Analysis"],
+            "contributing_flows": ["Repository Analysis Pipeline"],
+        }],
+        "capabilities": ["Repository Analysis", "Symbol Discovery"],
+    }]
+    hub["architecture"]["architectural_capabilities"] = [{
+        "name": "Repository Analysis",
+        "description": "Analyzes source.",
+        "confidence": 0.9,
+    }]
+    hub["architecture"]["architectural_flows"] = [{
+        "title": "Repository Analysis Flow",
+        "purpose": "Analyze.",
+        "activities": ["Scan"],
+        "family_size": 1,
+        "representative_path": ["scan"],
+    }]
+
+    html = render_knowledge_hub_html(hub)
+
+    assert "&lt;Repository Understanding Workflow&gt;" in html
+    assert "Builds understanding from &lt;evidence&gt;." in html
+    assert "Repository Scanning" in html
+    assert "Contributing capabilities:" in html
+    assert "92%" in html
+    assert html.index("<h2>Architectural Capabilities</h2>") < html.index("<h2>Domain Workflows</h2>")
+    assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Flows</h2>")
+
+
 def test_flow_diagram_explains_components_and_relationship_evidence():
     model = RepositoryModel(repository_name="example")
     architecture = ArchitectureModel(

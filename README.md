@@ -304,6 +304,14 @@ modules, symbols, generated artifacts, architectural flows, and repository
 archetype. Each capability includes its matching evidence and heuristic
 confidence; it does not imply runtime execution or business workflow discovery.
 
+`architectural_workflows.json` synthesizes concise system-level workflows from
+multiple capabilities, architectural flows, repository artifacts, modules, and
+archetype evidence. Its catalog-driven stages describe architectural
+progression—not call order—and workflows require multiple capabilities and
+independent evidence. Descriptions and confidence are deterministic heuristics,
+not AI summaries or runtime claims; the Knowledge Hub presents these workflows
+between Architectural Capabilities and Architectural Flows.
+
 ### Domain Discovery
 
 Repository archetype classification uses bounded README and manifest
@@ -492,6 +500,7 @@ By default, the skill writes to `outputs/`:
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
 | `architectural_flows.json` | Deterministic flow families, representative activities, and original static call-path evidence |
 | `architectural_capabilities.json` | Deterministic capability inventory with confidence, source references, and matching evidence |
+| `architectural_workflows.json` | Deterministic, multi-capability system workflows with ordered stages and supporting evidence |
 | `business_domains.md` | Inferred responsibilities, value, impact, starting modules, learning guidance, and expandable evidence |
 | `business_capabilities.md` | Capabilities grouped by business workflow and inferred external ownership boundaries |
 | `onboarding_priorities.md` | Suggested one-week business-first learning order and areas to defer |
