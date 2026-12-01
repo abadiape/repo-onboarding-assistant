@@ -215,51 +215,153 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     """Render a self-contained HTML document from a knowledge hub model."""
     overview = hub["overview"]
     days = hub["learning_path"]
-    onboarding = hub.get("onboarding_narrative", {})
-
-    def ranked_list(items: list[dict[str, Any]]) -> str:
-        if not items:
-            return '<p class="empty">No evidence-backed recommendations were inferred.</p>'
-        return '<ol>' + "".join(
-            '<li>'
-            f'<strong>{_e(item["name"])}</strong> ({_e(item["type"])}, score {_e(item["score"])})'
-            f'<p>{_e(item["justification"])}</p>'
-            + (
-                '<p><strong>Evidence:</strong> '
-                + _e(", ".join(f'{record["type"]}: {record["name"]}' for record in item["evidence"][:5]))
-                + '</p>'
-                if item.get("evidence") else ""
-            ) + '</li>'
-            for item in items
-        ) + '</ol>'
-
-    start_here_section = (
-        '<section id="start-here"><h2>Start Here</h2>'
-        '<p class="notice">Deterministic onboarding-value heuristics, not probabilities or runtime measurements. '
-        'Follow the evidence in Architecture for details.</p>'
-        f'<div class="card"><p>{_e(onboarding.get("summary", ""))}</p>'
-        f'{ranked_list(onboarding.get("start_here", []))}</div>'
-        '<div class="grid block">'
-        + "".join(
-            f'<article class="card"><h3>{_e(title)}</h3>{ranked_list(onboarding.get(key, [])[:5])}</article>'
-            for title, key in (
-                ("Priority Workflows", "priority_workflows"),
-                ("Priority Capabilities", "priority_capabilities"),
-                ("Important Findings", "priority_findings"),
-                ("Critical Components", "critical_components"),
-            )
-        )
-        + '</div><p><a href="#architecture">Explore architectural evidence</a></p></section>'
+    onboarding = hub.get("onboarding_experience", {})
+    human_overview = onboarding.get("repository_overview", {})
+    guide = onboarding.get("start_here", {})
+    summary = human_overview.get("summary", "")
+    purpose = human_overview.get("purpose", "") or summary or overview["purpose"]
+    summary_paragraph = (
+        f'<p>{_e(summary)}</p>' if summary and summary.casefold() not in purpose.casefold() else ""
     )
+    overview_section = (
+        '<section id="overview"><h2>Repository Guide</h2><div class="card">'
+        f'{summary_paragraph}<p><strong>Purpose:</strong> {_e(purpose)}</p>'
+        f'<p><strong>Primary workflow:</strong> {_e(human_overview.get("primary_workflow", "Not identified"))}</p>'
+        f'<p><strong>Primary capability:</strong> {_e(human_overview.get("primary_capability", "Not identified"))}</p>'
+        '<p><a href="#learning-path">Start the learning path</a></p></div>'
+    )
+    capabilities_by_name = {
+        item["name"].strip().casefold(): item
+        for item in hub["architecture"].get("architectural_capabilities", [])
+    }
+    concept_cards = []
+    for concept in onboarding.get("core_concepts", []):
+        capability = capabilities_by_name.pop(concept["name"].strip().casefold(), None)
+        explanation = concept["explanation"].strip()
+        description = capability["description"].strip() if capability else ""
+        if explanation and description and explanation.casefold() in description.casefold():
+            explanation = ""
+        elif explanation and description and description.casefold() in explanation.casefold():
+            description = ""
+        concept_cards.append(
+            f'<article class="card"><h3>{_e(concept["name"])}</h3>'
+            + (f'<p>{_e(description)}</p>' if description else "")
+            + (f'<p>{_e(explanation)}</p>' if explanation else "")
+            + (f'<p>{_e(concept["importance"])}</p>' if concept["importance"] else "")
+            + '</article>'
+        )
+    additional_capabilities = "".join(
+        f'<article class="card"><h3>{_e(item["name"])}</h3><p>{_e(item["description"])}</p></article>'
+        for item in capabilities_by_name.values()
+    )
+    concepts_section = (
+        '<section id="core-concepts"><h2>Core Concepts</h2><div class="stack">'
+        + ("".join(concept_cards) or '<p class="empty">No core concepts were inferred.</p>')
+        + '</div>'
+        + (f'<div class="block"><h2>More Capabilities</h2><div class="stack">{additional_capabilities}</div></div>'
+           if additional_capabilities else "")
+        + '<p><a href="#architecture">See all capabilities and supporting evidence</a></p></section>'
+    )
+    recommended_files = {
+        item["path"]: item for item in onboarding.get("recommended_files", [])
+    }
+    stages = onboarding.get("learning_path", [])
+    stage_files = {path for stage in stages for path in stage["recommended_files"]}
+    file_actions = {
+        f"{action} {path}".casefold(): path
+        for path in stage_files | set(recommended_files)
+        for action in ("Read", "Follow")
+    }
+    stage_titles = {stage["title"].strip().casefold(): index for index, stage in enumerate(stages)}
+    stage_guidance: dict[int, list[str]] = {}
+    file_guidance: dict[str, str] = {}
+    starting_advice = []
+    for item in guide.get("recommendations", []):
+        title = item["title"].strip()
+        explanation = item["explanation"].strip()
+        path = file_actions.get(title.casefold())
+        if path is not None:
+            if not recommended_files.get(path, {}).get("reason") and explanation:
+                file_guidance.setdefault(path, explanation)
+            continue
+        stage_title = ("Explore " + title[6:]) if title.casefold().startswith("learn ") else title
+        stage_index = stage_titles.get(stage_title.casefold())
+        if stage_index is not None:
+            objective = stages[stage_index]["objective"].strip()
+            if explanation and explanation.casefold() != objective.casefold():
+                stage_guidance.setdefault(stage_index, []).append(explanation)
+            continue
+        starting_advice.append(item)
+
+    def reading_list(paths: list[str]) -> str:
+        if not paths:
+            return '<p class="empty">No specific files identified.</p>'
+        rows = []
+        for path in paths:
+            item = recommended_files.get(path, {})
+            reason = item.get("reason", "") or file_guidance.get(path, "")
+            priority = item.get("priority", "")
+            rows.append(
+                '<li>' + (f'{_e(reason)} &mdash; ' if reason else "")
+                + f'<code>{_e(path)}</code>'
+                + (f' <span>(Priority: {_e(priority)})</span>' if priority else "")
+                + '</li>'
+            )
+        return '<ul>' + "".join(rows) + '</ul>'
+
+    additional_files = [path for path in recommended_files if path not in stage_files]
     learning_path_section = (
         '<section id="learning-path"><h2>Learning Path</h2>'
-        '<p class="notice">A suggested progression based on ranked architectural evidence.</p><div class="stack">'
+        + (f'<p>{_e(guide["rationale"])}</p>' if guide.get("rationale") else "")
+        + (('<div class="card"><h3>Before you begin</h3><ul>'
+            + "".join(f'<li><strong>{_e(item["title"])}</strong><p>{_e(item["explanation"])}</p></li>'
+                      for item in starting_advice) + '</ul></div>') if starting_advice else "")
+        + '<div class="stack">'
         + ("".join(
-            f'<article class="card"><h3>Stage {_e(stage["order"])}: {_e(stage["title"])}</h3>'
-            f'<p>{_e(stage["description"])}</p>{ranked_list(stage["related_items"])}</article>'
-            for stage in onboarding.get("learning_path", [])
+            f'<article class="card"><h3>Stage {index}: {_e(stage["title"])}</h3>'
+            f'<p>{_e(stage["objective"])}</p>'
+            + "".join(f'<p>{_e(text)}</p>' for text in stage_guidance.get(index - 1, []))
+            + '<strong>Read:</strong>'
+            f'{reading_list(stage["recommended_files"])}'
+            f'<p><strong>Outcome:</strong> {_e(stage["expected_outcome"])}</p></article>'
+            for index, stage in enumerate(stages, 1)
         ) or '<p class="empty">No evidence-backed learning stages were inferred.</p>')
-        + '</div></section>'
+        + '</div>'
+        + (f'<div class="block"><h2>Additional Files</h2>{reading_list(additional_files)}</div>'
+           if additional_files else "")
+        + '<h2>Ignore For Now</h2><p>Revisit these areas when your task requires them.</p>'
+        + _list([f'{item["path"]}: {item["reason"]}' for item in onboarding.get("ignore_for_now", [])],
+                "No specific areas identified to defer.")
+        + '</section>'
+    )
+    domain_workflows = hub["architecture"].get("domain_workflows", [])
+    findings_by_title: dict[str, list[dict[str, Any]]] = {}
+    for finding in onboarding.get("important_findings", []):
+        findings_by_title.setdefault(finding["title"].strip().casefold(), []).append(finding)
+    human_workflow_cards = []
+    for workflow in domain_workflows:
+        description = workflow["description"]
+        related = findings_by_title.pop(workflow["name"].strip().casefold(), [])
+        extra_descriptions = []
+        seen = {description.strip().casefold()}
+        for finding in related:
+            explanation = finding["explanation"].strip()
+            if explanation and explanation.casefold() not in seen:
+                extra_descriptions.append(f'<p><strong>Finding:</strong> {_e(explanation)}</p>')
+                seen.add(explanation.casefold())
+        human_workflow_cards.append(
+            f'<article class="card"><h3>{_e(workflow["name"])}</h3><p>{_e(description)}</p>'
+            + "".join(extra_descriptions) + '</article>'
+        )
+    remaining_findings = [item for group in findings_by_title.values() for item in group]
+    workflows_section = (
+        '<section id="workflows"><h2>Workflows</h2><div class="stack">'
+        + ("".join(human_workflow_cards) or '<p class="empty">No workflows were inferred.</p>')
+        + '</div>'
+        + (('<div class="block"><h2>Other Important Findings</h2><div class="stack">'
+            + "".join(f'<article class="card"><h3>{_e(item["title"])}</h3><p>{_e(item["explanation"])}</p></article>'
+                      for item in remaining_findings) + '</div></div>') if remaining_findings else "")
+        + '<p><a href="#architecture">Explore supporting architecture and workflow evidence</a></p></section>'
     )
     focus = _list(overview["business_focus"], "No business focus inferred; confirm priorities with a maintainer.")
     starts = _list(overview["starting_areas"], "Ask a maintainer for the most important workflow.", ordered=True)
@@ -336,11 +438,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         )
         business_nav = ""
         business_section = ""
-        overview_heading = "Repository Overview"
         notice = "Classification and relationships are heuristic; confirm them with maintainers."
         overview_extra = f'<div class="grid block">{classification_card}{focus_cards}</div>' if classification_card or focus_cards else ""
     else:
-        overview_heading = "Executive Overview"
         notice = "Inferred from repository evidence, not a runtime or business assessment. Confirm priorities and ownership with maintainers."
         overview_cards = (
             (f'<article class="card"><h3>Business focus</h3>{focus}</article>' if overview["business_focus"] else "")
@@ -685,9 +785,10 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     visual_section = '<section id="visualizations"><h2>Visualizations</h2><p class="notice">Offline SVG maps generated from structured findings. Associations are inferred.</p><div class="stack">' + "".join(diagrams) + '</div></section>' if diagrams else ""
     template = Template((Path(__file__).parent / "knowledge_hub_template.html").read_text(encoding="utf-8"))
     return template.substitute(
-        title=_e(overview["repository_name"]), purpose=_e(overview["purpose"]),
-        overview_heading=overview_heading, notice=notice, overview_cards=overview_cards,
-        start_here_section=start_here_section, learning_path_section=learning_path_section,
+        title=_e(overview["repository_name"]), notice=notice, overview_cards=overview_cards,
+        overview_section=overview_section,
+        concepts_section=concepts_section, learning_path_section=learning_path_section,
+        workflows_section=workflows_section,
         overview_extra=overview_extra, business_nav=business_nav, business_section=business_section,
         modules_nav=modules_nav, modules_section=modules_section, visual_nav=visual_nav, visual_section=visual_section,
         api_nav=api_nav, api_section=api_section,

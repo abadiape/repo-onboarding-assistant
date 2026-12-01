@@ -284,13 +284,13 @@ def render_dashboard_html(
     :root {{ color-scheme: light; --ink: #172b4d; --muted: #536579; --line: #dce5ef; --accent: #2867a5; --wash: #f3f7fb; }}
     * {{ box-sizing: border-box; }}
     body {{ margin: 0; background: var(--wash); color: var(--ink); font: 16px/1.55 system-ui, sans-serif; }}
-    header {{ padding: 2.5rem max(1.25rem, calc((100% - 1100px) / 2)); background: #153b5b; color: white; }}
+    header {{ padding: 2.5rem 1.25rem; background: #153b5b; color: white; overflow-wrap: anywhere; }}
     header p {{ margin: .4rem 0 0; color: #d9e8f4; }}
     h1 {{ margin: 0; font-size: clamp(1.8rem, 4vw, 2.8rem); }}
-    nav {{ position: sticky; top: 0; z-index: 1; display: flex; gap: .4rem; overflow-x: auto; padding: .7rem max(1.25rem, calc((100% - 1100px) / 2)); background: white; border-bottom: 1px solid var(--line); }}
-    nav a {{ color: var(--accent); white-space: nowrap; text-decoration: none; padding: .3rem .6rem; border-radius: .4rem; }}
+    nav {{ position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: .4rem; padding: .7rem 1.25rem; background: white; border-bottom: 1px solid var(--line); }}
+    nav a {{ color: var(--accent); overflow-wrap: anywhere; text-decoration: none; padding: .3rem .6rem; border-radius: .4rem; }}
     nav a:hover, nav a:focus {{ background: #e7f1fa; }}
-    main {{ max-width: 1100px; margin: auto; padding: 1.5rem 1.25rem 4rem; }}
+    main {{ padding: 1.5rem 1.25rem 4rem; overflow-wrap: anywhere; }}
     section {{ margin: 1.25rem 0; padding: clamp(1rem, 3vw, 1.6rem); background: white; border: 1px solid var(--line); border-radius: .8rem; box-shadow: 0 3px 14px #183a5810; scroll-margin-top: 5rem; }}
     h2 {{ margin: 0 0 1rem; font-size: 1.35rem; }}
     h3 {{ margin: .1rem 0 .35rem; font-size: 1rem; }}
@@ -318,6 +318,7 @@ def render_dashboard_html(
     code {{ font-family: ui-monospace, monospace; }}
     .summary-content h1, .summary-content h2, .summary-content h3 {{ margin-top: 1.3rem; }}
     .summary-content pre {{ margin: .8rem 0; }}
+    @media (max-width: 1200px) {{ nav {{ position: static; }} }}
     @media (max-width: 600px) {{ th, td {{ padding: .5rem; }} }}
   </style>
   <script src="https://cdn.jsdelivr.net/npm/mermaid@11.17.2/dist/mermaid.min.js"
