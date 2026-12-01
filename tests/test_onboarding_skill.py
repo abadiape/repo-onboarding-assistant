@@ -281,6 +281,7 @@ def test_run_onboarding_end_to_end(tmp_path):
         "architectural_capabilities.json",
         "architectural_workflows.json",
         "architectural_findings.json",
+        "onboarding_narrative.json",
         "call_flow_report.md",
         "business_domains.md",
         "business_capabilities.md",
@@ -379,6 +380,7 @@ def test_run_onboarding_end_to_end(tmp_path):
     assert dashboard_artifact["type"] == "html"
     hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
     assert json.loads((out / "architectural_findings.json").read_text(encoding="utf-8")) == hub["architecture"]["architectural_findings"]
+    assert json.loads((out / "onboarding_narrative.json").read_text(encoding="utf-8")) == hub["onboarding_narrative"]
     assert hub["overview"]["repository_name"] == "sample"
     assert len(hub["learning_path"]) == 5
     domain_map = json.loads((out / "domain_map.json").read_text(encoding="utf-8"))
@@ -411,6 +413,15 @@ def test_fusion_artifacts_are_reproducible_for_a_repository(tmp_path):
     repository_capability = next(item for item in capabilities if item["name"] == "Repository Analysis")
     assert repository_capability["reasoning_chain"]["supporting_evidence"]
     assert "Architectural Findings" in (outputs[0] / "knowledge_hub.html").read_text(encoding="utf-8")
+    first_narrative = (outputs[0] / "onboarding_narrative.json").read_text(encoding="utf-8")
+    assert first_narrative == (outputs[1] / "onboarding_narrative.json").read_text(encoding="utf-8")
+    onboarding = json.loads(first_narrative)
+    assert onboarding["start_here"] and onboarding["priority_workflows"]
+    assert onboarding["priority_capabilities"] and onboarding["learning_path"]
+    assert any(item["name"] == "analyzers/repository_scan.py" for item in onboarding["critical_components"])
+    html = (outputs[0] / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert 'href="#start-here"' in html and 'href="#learning-path"' in html
+    assert "Repository Understanding Workflow" in html
 
 
 def test_onboarding_writes_discovered_relationships_to_artifacts(tmp_path):

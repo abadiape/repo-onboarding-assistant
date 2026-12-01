@@ -172,8 +172,25 @@ def test_findings_render_in_order_and_escape_evidence():
     html = render_knowledge_hub_html(hub)
     assert "&lt;Finding&gt;" in html and "&lt;scan.py&gt;" in html
     assert "&lt;Capability&gt;" in html and "75%" in html
-    assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Findings</h2>")
-    assert html.index("<h2>Architectural Findings</h2>") < html.index("<h2>Architectural Flows</h2>")
+    assert html.index("<h2>Architectural Findings</h2>") < html.index("<h2>Architectural Capabilities</h2>")
+    assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Flows</h2>")
+
+
+def test_start_here_and_learning_path_escape_ranked_evidence():
+    hub = _framework_hub({})
+    item = {
+        "type": "workflow", "name": "<Start>", "score": 0.75,
+        "justification": "<Reason>", "evidence": [{"type": "module", "name": "<source.py>"}],
+    }
+    hub["onboarding_narrative"] = {
+        "summary": "<Purpose>", "start_here": [item],
+        "learning_path": [{"order": 1, "title": "<Stage>", "description": "First", "related_items": [item]}],
+    }
+    html = render_knowledge_hub_html(hub)
+    assert html.index('id="overview"') < html.index('id="start-here"') < html.index('id="learning-path"')
+    assert "&lt;Start&gt;" in html and "&lt;source.py&gt;" in html
+    assert "&lt;Reason&gt;" in html and "&lt;Stage&gt;" in html
+    assert "<source.py>" not in html
 
 
 def test_flow_diagram_explains_components_and_relationship_evidence():
