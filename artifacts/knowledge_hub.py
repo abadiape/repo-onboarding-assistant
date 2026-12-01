@@ -413,6 +413,15 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         ) + '</ol></article>'
         for item in architecture.get("resolved_execution_flows", [])[:12]
     ) or '<p class="empty">No resolved call paths from detected entry points were found.</p>'
+    architectural_flow_cards = "".join(
+        f'<article class="card"><h3>{_e(item["title"])}</h3>'
+        f'<p>{_e(item["purpose"])}</p>'
+        f'<p><strong>Activities:</strong> {_e(", ".join(item["activities"]) or "None identified")}</p>'
+        f'<p><strong>Evidence:</strong> {_e(item["family_size"])} execution paths</p>'
+        f'<p><strong>Representative path:</strong> {_e(" → ".join(item["representative_path"]))}</p>'
+        '</article>'
+        for item in architecture.get("architectural_flows", [])
+    ) or '<p class="empty">No architectural flow families were identified.</p>'
     dependency_overview = architecture.get("dependency_overview", {})
     dependency_text = (
         f'<p><strong>Frameworks:</strong> {_e(", ".join(dependency_overview.get("frameworks", [])) or "Not detected")}</p>'
@@ -450,6 +459,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         '<div class="block"><h2>Entry Points</h2><p class="notice">Detected statically from framework relationships, Python declarations, and repository conventions.'
         f'{_e(entry_point_notice)}</p>'
         f'<div class="grid">{entry_point_cards}</div></div>'
+        '<div class="block"><h2>Architectural Flows</h2>'
+        '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe the representative path, not a sequence across all evidence.</p>'
+        f'<div class="grid">{architectural_flow_cards}</div></div>'
         '<div class="block"><h2>Critical Components</h2>'
         f'<p class="notice">{_e(critical_component_notice)}</p>'
         f'<div class="grid">{critical_component_cards}</div></div>'

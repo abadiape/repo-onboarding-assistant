@@ -104,6 +104,24 @@ def test_hub_preserves_inferred_edges_and_escapes_untrusted_names():
     assert 'href="#apis"' not in html
 
 
+def test_architectural_flow_cards_escape_symbols_and_show_empty_activities():
+    hub = _framework_hub({})
+    hub["architecture"]["architectural_flows"] = [{
+        "title": "<Flow>",
+        "purpose": "Inspect <source>",
+        "activities": [],
+        "family_size": 2,
+        "representative_path": ["main", "<symbol>"],
+    }]
+    html = render_knowledge_hub_html(hub)
+    assert "&lt;Flow&gt;" in html
+    assert "Inspect &lt;source&gt;" in html
+    assert "&lt;symbol&gt;" in html
+    assert "<symbol>" not in html
+    assert "None identified" in html
+    assert "2 execution paths" in html
+
+
 def test_flow_diagram_explains_components_and_relationship_evidence():
     model = RepositoryModel(repository_name="example")
     architecture = ArchitectureModel(

@@ -211,6 +211,7 @@ def run_onboarding(
     entry_points_path = out / "entry_points.json"
     architectural_hotspots_path = out / "architectural_hotspots.json"
     execution_flows_path = out / "execution_flows.json"
+    architectural_flows_path = out / "architectural_flows.json"
     call_flow_report_path = out / "call_flow_report.md"
     business_domains_path = out / "business_domains.md"
     business_capabilities_path = out / "business_capabilities.md"
@@ -379,7 +380,7 @@ def run_onboarding(
         "summary.md", "learning_path.md", "repository_map.json", "repository_knowledge.json", "repository_symbols.json",
         "call_graph.json", "call_graph_analysis.json", "resolution_gap_report.json", "model_relationships.json",
         "architecture_summary.md", "architecture_map.json", "business_domains.md",
-        "entry_points.json", "architectural_hotspots.json", "execution_flows.json",
+        "entry_points.json", "architectural_hotspots.json", "execution_flows.json", "architectural_flows.json",
         "call_flow_report.md",
         "business_capabilities.md", "onboarding_priorities.md", "domain_map.json",
         "executive_summary.md", "critical_modules.md", "first_week_onboarding.md",
@@ -391,6 +392,10 @@ def run_onboarding(
     hub = build_knowledge_hub(
         model, architecture, domains, business_insights, narrative, artifact_names,
         archetype, architectural_insights,
+    )
+    architectural_flows_path.write_text(
+        json.dumps(hub["architecture"]["architectural_flows"], ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
     )
     knowledge_hub_path.write_text(
         json.dumps(hub, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
