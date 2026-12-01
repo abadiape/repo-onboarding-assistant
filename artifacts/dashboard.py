@@ -4,6 +4,7 @@ from __future__ import annotations
 import html
 import re
 
+from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex, RankedSymbol
 from analyzers.onboarding_analyzer import OnboardingInsights
 from analyzers.repository_relevance import aggregate_dependencies, relevant_model
 from artifacts.knowledge_hub_data import evidence_scope_counts, format_evidence_scope
@@ -236,12 +237,23 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
     )
 
 
+def _render_call_ranking(items: list[RankedSymbol]) -> str:
+    if not items:
+        return '<p class="empty">No resolved connections.</p>'
+    return "<ol>" + "".join(
+        f"<li><code>{_escape(item['qualified_name'])}</code> "
+        f"({_escape(item['path'])}): {item['count']}</li>"
+        for item in items
+    ) + "</ol>"
+
+
 def render_dashboard_html(
     model: RepositoryModel,
     insights: OnboardingInsights,
     summary_markdown: str,
     diagrams: dict[str, str],
     architecture: ArchitectureModel | None = None,
+    call_graph_analysis: CallGraphAnalysis | None = None,
 ) -> str:
     """Render a portable dashboard with all content embedded in one HTML file."""
     learning_steps = "".join(
@@ -260,6 +272,8 @@ def render_dashboard_html(
     total_calls = len(model.call_edges)
     resolved_calls = sum(edge.callee_id is not None for edge in model.call_edges)
     average_confidence = sum(edge.confidence for edge in model.call_edges) / total_calls if total_calls else 0.0
+    if call_graph_analysis is None:
+        call_graph_analysis = CallGraphIndex(model.symbols, model.call_edges).analyze()
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -363,6 +377,27 @@ def render_dashboard_html(
     <section id="overview">
       <h2>Repository Overview</h2>
       <p class="overview">{_escape(overview)}</p>
+      <div id="call-graph">
+        <h3>Static Call Discovery</h3>
+        <p>Lexical calls are not evidence of runtime execution or reachability.</p>
+        <p>Fan-in and fan-out count distinct resolved neighbors; unresolved calls have no target.</p>
+        <ul>
+          <li>Total nodes: {call_graph_analysis["total_nodes"]}</li>
+          <li>Total call edges: {total_calls}</li>
+          <li>Resolved call edges: {resolved_calls}</li>
+          <li>Unresolved call edges: {total_calls - resolved_calls}</li>
+          <li>Resolution rate: {call_graph_analysis["resolution_rate"]:.1%}</li>
+          <li>Average resolution confidence: {average_confidence:.2f}</li>
+          <li>Isolated symbols: {call_graph_analysis["isolated_symbol_count"]}</li>
+          <li>Root symbols: {call_graph_analysis["root_symbol_count"]}</li>
+          <li>Leaf symbols: {call_graph_analysis["leaf_symbol_count"]}</li>
+        </ul>
+        <h3>Top Fan-In Symbols</h3>
+        {_render_call_ranking(call_graph_analysis["top_fan_in"])}
+        <h3>Top Fan-Out Symbols</h3>
+        {_render_call_ranking(call_graph_analysis["top_fan_out"])}
+        <p><a href="call_graph_analysis.json">View call graph analysis</a></p>
+      </div>
     </section>
     <section id="summary">
       <h2>Summary</h2>
@@ -394,16 +429,6 @@ def render_dashboard_html(
       <h2>Static Framework Relationships</h2>
       <p>Bounded source declarations only; not evidence of runtime activation or a call graph.</p>
       {_render_framework_relationships(model)}
-    </section>
-    <section id="call-graph">
-      <h2>Static Call Discovery</h2>
-      <p>Lexical calls are not evidence of runtime execution or reachability.</p>
-      <ul>
-        <li>Total call edges: {total_calls}</li>
-        <li>Resolved call edges: {resolved_calls}</li>
-        <li>Unresolved call edges: {total_calls - resolved_calls}</li>
-        <li>Average resolution confidence: {average_confidence:.2f}</li>
-      </ul>
     </section>
     <section id="dependencies">
       <h2>Dependencies</h2>

@@ -38,6 +38,7 @@ from analyzers.business_insights import (
     render_executive_summary_markdown,
     render_first_week_onboarding_markdown,
 )
+from analyzers.call_graph import CallGraphIndex
 from analyzers.domain_discovery import (
     analyze_domains,
     domain_learning_steps,
@@ -188,6 +189,7 @@ def run_onboarding(
     knowledge_path = out / "repository_knowledge.json"
     symbols_path = out / "repository_symbols.json"
     call_graph_path = out / "call_graph.json"
+    call_graph_analysis_path = out / "call_graph_analysis.json"
     architecture_summary_path = out / "architecture_summary.md"
     architecture_map_path = out / "architecture_map.json"
     business_domains_path = out / "business_domains.md"
@@ -281,6 +283,11 @@ def run_onboarding(
         }, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    call_graph_analysis = CallGraphIndex(model.symbols, model.call_edges).analyze()
+    call_graph_analysis_path.write_text(
+        json.dumps(call_graph_analysis, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     architecture_summary_path.write_text(architecture_summary_md, encoding="utf-8")
     architecture_map_path.write_text(
         render_architecture_map_json(architecture), encoding="utf-8"
@@ -317,12 +324,14 @@ def run_onboarding(
         diagram_path.write_text(content, encoding="utf-8")
         diagram_paths[name] = diagram_path
     dashboard_path.write_text(
-        render_dashboard_html(model, insights, architecture_summary_md, diagrams, architecture),
+        render_dashboard_html(
+            model, insights, architecture_summary_md, diagrams, architecture, call_graph_analysis,
+        ),
         encoding="utf-8",
     )
     artifact_names = [
         "summary.md", "learning_path.md", "repository_map.json", "repository_knowledge.json", "repository_symbols.json",
-        "call_graph.json",
+        "call_graph.json", "call_graph_analysis.json",
         "architecture_summary.md", "architecture_map.json", "business_domains.md",
         "business_capabilities.md", "onboarding_priorities.md", "domain_map.json",
         "executive_summary.md", "critical_modules.md", "first_week_onboarding.md",
