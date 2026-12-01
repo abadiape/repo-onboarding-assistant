@@ -310,7 +310,28 @@ archetype evidence. Its catalog-driven stages describe architectural
 progression—not call order—and workflows require multiple capabilities and
 independent evidence. Descriptions and confidence are deterministic heuristics,
 not AI summaries or runtime claims; the Knowledge Hub presents these workflows
-between Architectural Capabilities and Architectural Flows.
+between Architectural Capabilities and Architectural Findings.
+
+### Evidence Fusion and Architectural Findings
+
+The Knowledge Hub's `architecture.evidence_inventory` collects normalized
+source identities and their origins from repository structure, symbols,
+dependencies, entry points, hotspots, flows, capabilities, workflows, and
+generated artifacts. Concept labels normalize common naming variants without
+merging distinct entities. Explicit synthesis evidence, not name similarity
+alone, connects sources to capabilities and workflows.
+
+`architectural_findings.json` explains existing workflows that have linked
+capabilities and at least two kinds of underlying evidence. Each finding
+includes source records, explicit evidence links, and structured reasoning
+steps. Contribution is the source-type weight multiplied by its confidence;
+the finding score and confidence sum the strongest contribution per type.
+Capabilities also retain structured reasoning chains alongside their original
+evidence and confidence.
+These scores are deterministic heuristics, not probabilities, independent
+statistical evidence, runtime proof, or a ranking of workflows. The Knowledge
+Hub displays a concise evidence summary between Domain Workflows and
+Architectural Flows; the JSON retains the complete links and evidence.
 
 ### Domain Discovery
 
