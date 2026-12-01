@@ -89,6 +89,44 @@ probabilities. The dashboard reports totals, resolved and unresolved counts,
 and average confidence (0.0 for an empty graph). A call edge does not establish
 runtime execution, dispatch, order, or reachability.
 
+### Call graph traversal and analysis
+
+`CallGraphIndex` builds incoming and outgoing adjacency indexes once from the
+full symbol catalog and call sites. It can also load the generated artifacts:
+
+```python
+from analyzers.call_graph import CallGraphIndex
+
+graph = CallGraphIndex.from_files("outputs/repository_symbols.json", "outputs/call_graph.json")
+symbol_id = next(symbol.id for symbol in graph.symbol_index.values()
+                 if symbol.qualified_name == "app.checkout")
+callers = graph.incoming_calls(symbol_id)       # CallEdge records
+callees = graph.outgoing_calls(symbol_id)       # includes unresolved call sites
+upstream = graph.upstream_dependencies(symbol_id, max_depth=3)  # symbol IDs
+downstream = graph.downstream_dependencies(symbol_id, max_depth=3)
+path = graph.find_path(symbol_id, downstream[0], max_depth=3) if downstream else None
+analysis = graph.analyze()
+```
+
+Recursive queries use breadth-first traversal, exclude the starting symbol
+even in cycles, and return each reachable symbol once. `find_path` returns a
+shortest path including both endpoints, or `None` if no path is found. A depth
+is a maximum number of edges; zero permits only a source-to-itself path.
+Unknown IDs raise `KeyError` and invalid depth limits raise `ValueError`.
+Only resolved call sites can be traversed; static reachability is not runtime
+execution.
+
+`call_graph_analysis.json` and the dashboard include all catalog symbols,
+including those absent from the edge-only `call_graph.json` node list. Fan-in
+and fan-out count distinct resolved caller and callee symbols, not call sites;
+rankings contain the top ten nonzero counts, breaking ties by symbol ID. Root
+symbols have no resolved incoming calls. Leaf symbols have no outgoing call
+sites, including unresolved calls; isolated symbols are both roots and leaves.
+Resolution statistics count call sites, and the resolution rate is the
+fraction with a resolved callee ID (zero for no calls). The top unresolved
+callee expressions are ranked by frequency. These measures describe static
+discovery and are not proof of component importance or execution.
+
 ### Relationship details
 
 - Imports are direct observations. Local target resolution is unique-name
@@ -173,8 +211,8 @@ Architecture Discovery uses resolved route declarations as possible entry-point
 evidence and project-owned registration relationships as supporting evidence.
 Fixture relationships are excluded from conceptual execution flows, and
 symbol-level resolver relationships are not added wholesale to diagrams.
-This milestone has no general call graph; arbitrary calls and runtime traces
-remain future work.
+Framework relationships are not themselves call edges; dynamic calls and runtime
+traces remain outside this static analysis.
 
 ### Architecture Discovery
 
@@ -390,6 +428,7 @@ By default, the skill writes to `outputs/`:
 | `repository_map.json` | Serialized `RepositoryModel`, including metadata, dependencies, directories, files, and detected patterns |
 | `repository_knowledge.json` | Symbols, unified relationships, framework and convention relationships grouped by type, resolver summaries, and unresolved declarations with source evidence |
 | `call_graph.json` | Static Python call edges and existing symbol IDs, including unresolved call expressions |
+| `call_graph_analysis.json` | Call graph connectivity, ranked symbols, and resolution statistics |
 | `repository_symbols.json` | Compatibility copy of `repository_knowledge.json` |
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
