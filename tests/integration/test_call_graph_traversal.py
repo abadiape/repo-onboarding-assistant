@@ -36,8 +36,10 @@ def test_traversal_and_generated_analysis(graph_repo, tmp_path):
     a, b, c = (ids[f"app.{name}"] for name in ("a", "b", "c"))
     external, orphan = ids["app.external"], ids["app.orphan"]
 
-    assert [edge.caller_id for edge in graph.incoming_calls(b)] == [a, a]
-    assert [edge.callee_id for edge in graph.outgoing_calls(a)] == [b, b, c, None]
+    assert graph.incoming_calls(b) == [a]
+    assert graph.outgoing_calls(a) == [b, c]
+    assert [edge.caller_id for edge in graph.incoming_call_sites(b)] == [a, a]
+    assert [edge.callee_id for edge in graph.outgoing_call_sites(a)] == [b, b, c, None]
     assert graph.downstream_dependencies(a) == [b, c]
     assert graph.upstream_dependencies(c) == [a, b]
     assert graph.downstream_dependencies(b, max_depth=1) == [c]
@@ -59,6 +61,10 @@ def test_traversal_and_generated_analysis(graph_repo, tmp_path):
     assert analysis == graph.analyze()
     assert (analysis["total_nodes"], analysis["total_edges"], analysis["resolved_edges"]) == (7, 7, 5)
     assert analysis["resolution_rate"] == 5 / 7
+    assert analysis["resolved_dependency_symbol_count"] == 3
+    assert analysis["resolved_dependency_coverage"] == 3 / 7
+    assert analysis["largest_connected_components"] == [3]
+    assert analysis["largest_component_coverage"] == 3 / 7
     assert analysis["edges_by_resolution_type"] == {"direct": 5, "unresolved": 2}
     assert analysis["top_unresolved_callees"] == [{"callee_name": "missing", "count": 2}]
     assert [(item["id"], item["count"]) for item in analysis["top_fan_in"]] == [
@@ -108,7 +114,7 @@ def test_framework_repository_calls_remain_navigable(tmp_path, framework_import)
     assert index.find_path(ids["app.handler"], ids["app.target"]) == [
         ids["app.handler"], ids["app.target"],
     ]
-    assert [edge.caller_id for edge in index.incoming_calls(ids["app.target"])] == [ids["app.handler"]]
+    assert index.incoming_calls(ids["app.target"]) == [ids["app.handler"]]
     assert any(edge.callee_id is None for edge in model.call_edges)
 
 
@@ -130,10 +136,31 @@ def test_empty_graph_and_invalid_input():
     assert analysis["resolution_rate"] == 0.0
     assert analysis["top_fan_in"] == analysis["top_fan_out"] == []
     assert analysis["root_symbols"] == analysis["leaf_symbols"] == analysis["isolated_symbols"] == []
+    assert analysis["resolved_dependency_coverage"] == analysis["largest_component_coverage"] == 0
     with pytest.raises(ValueError):
         graph.analyze(top_n=-1)
     with pytest.raises(ValueError, match="Unknown caller"):
         CallGraphIndex([], [CallEdge("missing", None, "x", "app.py", 1, 0.0, "unresolved")])
+
+
+def test_weak_components_ignore_unresolved_calls():
+    symbols = [
+        Symbol(str(i), f"f{i}", "function", "python", "app.py", 1, 1, None, "public")
+        for i in range(6)
+    ]
+    edges = [
+        CallEdge("0", "1", "f1", "app.py", 1, 1.0, "direct"),
+        CallEdge("2", "1", "f1", "app.py", 2, 1.0, "direct"),
+        CallEdge("3", "3", "f3", "app.py", 3, 1.0, "direct"),
+        CallEdge("4", None, "external", "app.py", 4, 0.0, "unresolved"),
+    ]
+    analysis = CallGraphIndex(symbols, edges).analyze()
+    assert analysis["largest_connected_components"] == [3, 1]
+    assert analysis["resolved_dependency_symbol_count"] == 4
+    assert analysis["resolved_dependency_coverage"] == 4 / 6
+    assert analysis["reachable_symbol_count"] == 2
+    assert analysis["reachable_symbol_coverage"] == 2 / 6
+    assert analysis["largest_component_coverage"] == 3 / 6
 
 
 def test_large_graph_traversal_performance():

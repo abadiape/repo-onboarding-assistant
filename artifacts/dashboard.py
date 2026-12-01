@@ -391,12 +391,16 @@ def render_dashboard_html(
           <li>Isolated symbols: {call_graph_analysis["isolated_symbol_count"]}</li>
           <li>Root symbols: {call_graph_analysis["root_symbol_count"]}</li>
           <li>Leaf symbols: {call_graph_analysis["leaf_symbol_count"]}</li>
+          <li>Resolved dependency coverage: {call_graph_analysis["resolved_dependency_coverage"]:.1%}</li>
+          <li>Largest weakly connected component coverage: {call_graph_analysis["largest_component_coverage"]:.1%}</li>
         </ul>
         <h3>Top Fan-In Symbols</h3>
         {_render_call_ranking(call_graph_analysis["top_fan_in"])}
         <h3>Top Fan-Out Symbols</h3>
         {_render_call_ranking(call_graph_analysis["top_fan_out"])}
         <p><a href="call_graph_analysis.json">View call graph analysis</a></p>
+        <p><a href="resolution_gap_report.json">View resolution gaps</a> ·
+        <a href="model_relationships.json">View model field references</a></p>
       </div>
     </section>
     <section id="summary">

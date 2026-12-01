@@ -81,7 +81,9 @@ heuristic instance match; a resolved pytest fixture with a class-annotated
 parameter provides framework-assisted evidence. Reassigned or ambiguous
 receivers, unknown or multiple bases affecting inherited lookup, and dynamic
 expressions remain unresolved. External functions,
-dynamic dispatch, return types, and re-export chains are not inferred.
+dynamic dispatch, and general return types are not inferred. Explicit,
+unambiguous import re-exports can be followed for call resolution; wildcard,
+ambiguous, and dynamically assigned exports are not expanded.
 The `CallConfidence` defaults in `analyzers/ast/call_resolver.py` centrally
 configure scores: exact 1.0, imported 0.8, framework-assisted 0.6,
 heuristic 0.3, and unresolved 0.0. These are static evidence levels, not
@@ -100,8 +102,9 @@ from analyzers.call_graph import CallGraphIndex
 graph = CallGraphIndex.from_files("outputs/repository_symbols.json", "outputs/call_graph.json")
 symbol_id = next(symbol.id for symbol in graph.symbol_index.values()
                  if symbol.qualified_name == "app.checkout")
-callers = graph.incoming_calls(symbol_id)       # CallEdge records
-callees = graph.outgoing_calls(symbol_id)       # includes unresolved call sites
+callers = graph.incoming_calls(symbol_id)       # unique caller symbol IDs
+callees = graph.outgoing_calls(symbol_id)       # unique resolved callee IDs
+call_sites = graph.outgoing_call_sites(symbol_id)  # all CallEdge records
 upstream = graph.upstream_dependencies(symbol_id, max_depth=3)  # symbol IDs
 downstream = graph.downstream_dependencies(symbol_id, max_depth=3)
 path = graph.find_path(symbol_id, downstream[0], max_depth=3) if downstream else None
@@ -114,7 +117,8 @@ shortest path including both endpoints, or `None` if no path is found. A depth
 is a maximum number of edges; zero permits only a source-to-itself path.
 Unknown IDs raise `KeyError` and invalid depth limits raise `ValueError`.
 Only resolved call sites can be traversed; static reachability is not runtime
-execution.
+execution. `incoming_call_sites` and `outgoing_call_sites` preserve repeated
+calls and source locations; the latter includes unresolved calls.
 
 `call_graph_analysis.json` and the dashboard include all catalog symbols,
 including those absent from the edge-only `call_graph.json` node list. Fan-in
@@ -126,6 +130,28 @@ Resolution statistics count call sites, and the resolution rate is the
 fraction with a resolved callee ID (zero for no calls). The top unresolved
 callee expressions are ranked by frequency. These measures describe static
 discovery and are not proof of component importance or execution.
+
+`call_graph_analysis.json` also reports weakly connected component sizes for
+symbols participating in resolved calls, the fraction of all catalog symbols
+participating in at least one resolved call, and the fraction with a resolved
+incoming call (reachable in one or more directed steps, including self-calls).
+Unresolved calls are excluded from these connectivity measures. Existing
+root, leaf, and isolated counts retain their call-site definitions above.
+
+`resolution_gap_report.json` classifies unresolved calls as framework,
+third-party, standard-library, builtin, dynamic, repository-local, or unknown. Classification is
+heuristic: repository-local entries are name matches, not resolved targets;
+import evidence can be ambiguous or incomplete. Counts and unmatched import
+evidence are included so uncertainty is visible. The scanner can infer a
+fixture receiver from a uniquely resolved fixture returning a local class
+directly, or an undecorated factory returning one directly; reassigned and
+ambiguous receivers remain unresolved.
+
+`model_relationships.json` separately reports observed Django `ForeignKey`,
+`OneToOneField`, and `ManyToManyField` references in class bodies, with
+unresolved targets retained. These relationships are not calls and are not
+included in call-path traversal. Static declarations do not establish active
+database configuration.
 
 ### Relationship details
 
@@ -429,6 +455,8 @@ By default, the skill writes to `outputs/`:
 | `repository_knowledge.json` | Symbols, unified relationships, framework and convention relationships grouped by type, resolver summaries, and unresolved declarations with source evidence |
 | `call_graph.json` | Static Python call edges and existing symbol IDs, including unresolved call expressions |
 | `call_graph_analysis.json` | Call graph connectivity, ranked symbols, and resolution statistics |
+| `resolution_gap_report.json` | Heuristic unresolved-call classifications and possible local candidates |
+| `model_relationships.json` | Django model field references, separate from call paths |
 | `repository_symbols.json` | Compatibility copy of `repository_knowledge.json` |
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |

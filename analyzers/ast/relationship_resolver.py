@@ -382,6 +382,9 @@ def resolve_relationships(
     relationships = [
         relationship for resolver in resolvers for relationship in resolver.resolve(contexts)
     ]
+    from analyzers.ast.model_references import discover_model_references
+
+    relationships.extend(discover_model_references(contexts))
     from analyzers.ast.frameworks import FrameworkResolverRegistry, summarize_framework_resolution
 
     registry = FrameworkResolverRegistry()

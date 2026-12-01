@@ -92,6 +92,14 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         description="Call graph connectivity and resolution statistics.",
     ))
     registry.register(Artifact(
+        name="resolution_gap_report.json", type=ArtifactType.JSON, path=str(out / "resolution_gap_report.json"),
+        description="Heuristic categories and local candidates for unresolved calls.",
+    ))
+    registry.register(Artifact(
+        name="model_relationships.json", type=ArtifactType.JSON, path=str(out / "model_relationships.json"),
+        description="Static Django model field references, separate from call paths.",
+    ))
+    registry.register(Artifact(
         name="architecture_summary.md",
         type=ArtifactType.MARKDOWN,
         path=str(out / "architecture_summary.md"),

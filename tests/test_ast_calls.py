@@ -99,6 +99,72 @@ def test_framework_fixture_annotation_and_shadowing(tmp_path):
     assert edges[11, "Service"].callee_id is None
 
 
+def test_fixture_and_factory_returned_instances_resolve_conservatively(tmp_path):
+    write_repo(tmp_path, {
+        "service.py": (
+            "class Client:\n"
+            "    def execute(self): pass\n"
+            "def make_client(): return Client()\n"
+            "def uncertain(flag):\n"
+            "    if flag: return Client()\n"
+            "    return None\n"
+            "@wrap\n"
+            "def decorated_factory(): return Client()\n"
+        ),
+        "test_app.py": (
+            "import pytest\n"
+            "from service import Client, make_client, uncertain, decorated_factory\n"
+            "@pytest.fixture\n"
+            "def client(): return Client()\n"
+            "def test_fixture(client): client.execute()\n"
+            "def test_reassigned(client):\n"
+            "    client = unknown()\n"
+            "    client.execute()\n"
+            "def normal():\n"
+            "    instance = make_client()\n"
+            "    instance.execute()\n"
+            "def ambiguous():\n"
+            "    instance = uncertain(True)\n"
+            "    instance.execute()\n"
+            "def decorated():\n"
+            "    instance = decorated_factory()\n"
+            "    instance.execute()\n"
+        ),
+    })
+    model = scan_repository(tmp_path)
+    target = next(item.id for item in model.symbols if item.qualified_name == "service.Client.execute")
+    edges = {(edge.line_number, edge.callee_name): edge for edge in model.call_edges if edge.file_path == "test_app.py"}
+    assert (edges[5, "client.execute"].callee_id, edges[5, "client.execute"].resolution_type) == (target, "framework")
+    assert edges[8, "client.execute"].callee_id is None
+    assert (edges[11, "instance.execute"].callee_id, edges[11, "instance.execute"].resolution_type) == (target, "instance")
+    assert edges[14, "instance.execute"].callee_id is None
+    assert edges[17, "instance.execute"].callee_id is None
+
+
+def test_call_resolution_follows_unambiguous_explicit_reexports(tmp_path):
+    write_repo(tmp_path, {
+        "pkg/impl.py": "def execute(): pass\n",
+        "pkg/bridge.py": "from .impl import execute as action\n",
+        "pkg/__init__.py": "from .bridge import action\n",
+        "ambiguous/a.py": "def action(): pass\n",
+        "ambiguous/b.py": "def action(): pass\n",
+        "ambiguous/__init__.py": "from .a import action\nfrom .b import action\n",
+        "app.py": (
+            "from pkg import action as run\n"
+            "from ambiguous import action\n"
+            "def call(): run()\n"
+            "def shadow(run): run()\n"
+            "def uncertain(): action()\n"
+        ),
+    })
+    model = scan_repository(tmp_path)
+    target = next(item.id for item in model.symbols if item.qualified_name == "pkg.impl.execute")
+    edges = {(edge.line_number, edge.callee_name): edge for edge in model.call_edges if edge.file_path == "app.py"}
+    assert (edges[3, "run"].callee_id, edges[3, "run"].resolution_type) == (target, "imported")
+    assert edges[4, "run"].callee_id is None
+    assert edges[5, "action"].callee_id is None
+
+
 def test_inherited_resolution_does_not_guess_unknown_or_multiple_bases(tmp_path):
     write_repo(tmp_path, {
         "app.py": (
