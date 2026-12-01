@@ -120,6 +120,10 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         ("architectural_workflows.json", "Deterministic domain workflows synthesized from multiple capabilities and repository evidence."),
         ("architectural_findings.json", "Evidence-backed architectural findings and structured reasoning chains."),
         ("onboarding_narrative.json", "Ranked onboarding recommendations and deterministic learning path."),
+        ("onboarding_experience.json", "Human-facing onboarding overview, concepts, and learning path."),
+        ("repository_overview.json", "Structured repository purpose and primary workflow."),
+        ("recommended_files.json", "Suggested files and reasons to read them."),
+        ("ignore_for_now.json", "Detected areas to defer until needed."),
     ):
         registry.register(Artifact(
             name=name,
@@ -127,6 +131,11 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
             path=str(out / name),
             description=description,
         ))
+    registry.register(Artifact(
+        name="repository_overview.md", type=ArtifactType.MARKDOWN,
+        path=str(out / "repository_overview.md"),
+        description="Human-facing repository overview and starting recommendations.",
+    ))
     registry.register(Artifact(
         name="business_domains.md",
         type=ArtifactType.MARKDOWN,

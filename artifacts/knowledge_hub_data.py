@@ -19,6 +19,7 @@ from analyzers.evidence_fusion import (
 )
 from analyzers.business_insights import first_week_onboarding_plan
 from analyzers.flow_synthesis import FlowSynthesizer
+from analyzers.onboarding_experience import generate_onboarding_experience
 from analyzers.onboarding_prioritization import build_candidate_inventory, generate_onboarding_narrative
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import repository_purpose, technical_topics
@@ -177,6 +178,10 @@ def build_knowledge_hub(
         architectural_insights.entry_points, architectural_insights.hotspots, artifact_names,
     )
     onboarding_narrative = generate_onboarding_narrative(model.repository_name, purpose, inventory)
+    experience = generate_onboarding_experience(
+        model, repository_purpose(model, purpose), onboarding_narrative,
+        workflow_data, capability_data, finding_data,
+    )
     workflow_edges = [
         {"source": workflow.name, "target": domain, "label": "associated with"}
         for workflow in narrative.workflows for domain in workflow.domains
@@ -264,6 +269,7 @@ def build_knowledge_hub(
     return {
         "schema_version": 1,
         "onboarding_narrative": asdict(onboarding_narrative),
+        "onboarding_experience": asdict(experience),
         **({"repository_archetype": archetype.to_dict()} if archetype else {}),
         "technical_topics": [asdict(item) for item in topics],
         "api_inventory": model.api_inventory,

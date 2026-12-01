@@ -282,6 +282,11 @@ def test_run_onboarding_end_to_end(tmp_path):
         "architectural_workflows.json",
         "architectural_findings.json",
         "onboarding_narrative.json",
+        "onboarding_experience.json",
+        "repository_overview.md",
+        "repository_overview.json",
+        "recommended_files.json",
+        "ignore_for_now.json",
         "call_flow_report.md",
         "business_domains.md",
         "business_capabilities.md",
@@ -381,6 +386,15 @@ def test_run_onboarding_end_to_end(tmp_path):
     hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
     assert json.loads((out / "architectural_findings.json").read_text(encoding="utf-8")) == hub["architecture"]["architectural_findings"]
     assert json.loads((out / "onboarding_narrative.json").read_text(encoding="utf-8")) == hub["onboarding_narrative"]
+    experience = json.loads((out / "onboarding_experience.json").read_text(encoding="utf-8"))
+    assert experience == hub["onboarding_experience"]
+    for filename, key in (
+        ("repository_overview.json", "repository_overview"),
+        ("recommended_files.json", "recommended_files"),
+        ("ignore_for_now.json", "ignore_for_now"),
+    ):
+        assert json.loads((out / filename).read_text(encoding="utf-8")) == experience[key]
+    assert experience["repository_overview"]["summary"] in (out / "repository_overview.md").read_text(encoding="utf-8")
     assert hub["overview"]["repository_name"] == "sample"
     assert len(hub["learning_path"]) == 5
     domain_map = json.loads((out / "domain_map.json").read_text(encoding="utf-8"))
@@ -415,12 +429,17 @@ def test_fusion_artifacts_are_reproducible_for_a_repository(tmp_path):
     assert "Architectural Findings" in (outputs[0] / "knowledge_hub.html").read_text(encoding="utf-8")
     first_narrative = (outputs[0] / "onboarding_narrative.json").read_text(encoding="utf-8")
     assert first_narrative == (outputs[1] / "onboarding_narrative.json").read_text(encoding="utf-8")
+    for filename in (
+        "onboarding_experience.json", "repository_overview.json", "repository_overview.md",
+        "recommended_files.json", "ignore_for_now.json",
+    ):
+        assert (outputs[0] / filename).read_bytes() == (outputs[1] / filename).read_bytes()
     onboarding = json.loads(first_narrative)
     assert onboarding["start_here"] and onboarding["priority_workflows"]
     assert onboarding["priority_capabilities"] and onboarding["learning_path"]
     assert any(item["name"] == "analyzers/repository_scan.py" for item in onboarding["critical_components"])
     html = (outputs[0] / "knowledge_hub.html").read_text(encoding="utf-8")
-    assert 'href="#start-here"' in html and 'href="#learning-path"' in html
+    assert 'href="#start-here"' not in html and 'href="#learning-path"' in html
     assert "Repository Understanding Workflow" in html
 
 

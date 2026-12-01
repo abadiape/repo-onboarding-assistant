@@ -337,7 +337,7 @@ the JSON retains the complete links and evidence.
 
 `onboarding_narrative.json` ranks the existing workflows, capabilities,
 findings, and source files for a new contributor. The Knowledge Hub opens with
-an overview and offers **Start Here** and **Learning Path** views. For example,
+a Repository Guide and combines starting advice with the **Learning Path**. For example,
 a repository analysis tool may suggest its repository-understanding workflow,
 repository analysis capability, and a related finding, followed by stages for
 foundations, architecture, and generated knowledge.
@@ -542,6 +542,10 @@ By default, the skill writes to `outputs/`:
 | `architectural_workflows.json` | Deterministic, multi-capability system workflows with ordered stages and supporting evidence |
 | `architectural_findings.json` | Evidence-backed architectural findings and reasoning chains |
 | `onboarding_narrative.json` | Ranked recommendations, explanations, and a staged learning path |
+| `onboarding_experience.json` | Score-free onboarding overview, recommendations, concepts, learning steps, files, and areas to defer |
+| `repository_overview.md`, `repository_overview.json` | Human-facing repository purpose, primary workflow and capability |
+| `recommended_files.json` | Repository-relative reading suggestions with reasons and priorities |
+| `ignore_for_now.json` | Detected supporting or generated areas to revisit when needed |
 | `business_domains.md` | Inferred responsibilities, value, impact, starting modules, learning guidance, and expandable evidence |
 | `business_capabilities.md` | Capabilities grouped by business workflow and inferred external ownership boundaries |
 | `onboarding_priorities.md` | Suggested one-week business-first learning order and areas to defer |
@@ -576,6 +580,17 @@ Open `knowledge_hub.html` from the output directory. It embeds the content of
 connection. Its SVG visualizations support zoom, drag-to-pan, fullscreen, and
 export. They summarize inferred architecture relationships, conceptual flow,
 and workflow/domain associations rather than executing Mermaid.
+The Repository Guide combines the purpose and expandable analysis details.
+The opening views also present core concepts and a task-oriented learning path
+with starting advice, reasons for reading each file, and areas to
+defer. These views avoid ranking metrics; analysis details retain diagnostic
+evidence and scores.
+Core Concepts includes the full capability list and links to supporting evidence,
+with foundational concepts presented first.
+The Workflows view combines workflow summaries with any distinct important
+findings and links to their supporting architecture evidence.
+Suggestions are inferred from static repository data; missing information is
+left unidentified, and maintainers can help validate the guidance.
 The Knowledge Hub groups framework and convention relationships by normalized
 type, initially shows up to five examples per type, and allows additional
 relationships to be expanded in place with their source evidence and resolution

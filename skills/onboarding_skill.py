@@ -65,6 +65,7 @@ from analyzers.onboarding_analyzer import (
     render_learning_path_markdown,
     render_summary_markdown,
 )
+from analyzers.onboarding_experience import render_repository_overview
 from analyzers.repository_archetype import analyze_repository_archetype
 from analyzers.repository_scan import scan_repository
 from analyzers.resolution_gaps import resolution_gap_report
@@ -386,7 +387,8 @@ def run_onboarding(
         "architecture_summary.md", "architecture_map.json", "business_domains.md",
         "entry_points.json", "architectural_hotspots.json", "execution_flows.json", "architectural_flows.json",
         "architectural_capabilities.json", "architectural_workflows.json", "architectural_findings.json",
-        "onboarding_narrative.json",
+        "onboarding_narrative.json", "onboarding_experience.json", "repository_overview.md",
+        "repository_overview.json", "recommended_files.json", "ignore_for_now.json",
         "call_flow_report.md",
         "business_capabilities.md", "onboarding_priorities.md", "domain_map.json",
         "executive_summary.md", "critical_modules.md", "first_week_onboarding.md",
@@ -426,6 +428,19 @@ def run_onboarding(
     onboarding_narrative_path.write_text(
         json.dumps(hub["onboarding_narrative"], ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
+    )
+    experience = hub["onboarding_experience"]
+    for name, data in (
+        ("onboarding_experience.json", experience),
+        ("repository_overview.json", experience["repository_overview"]),
+        ("recommended_files.json", experience["recommended_files"]),
+        ("ignore_for_now.json", experience["ignore_for_now"]),
+    ):
+        (out / name).write_text(
+            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
+        )
+    (out / "repository_overview.md").write_text(
+        render_repository_overview(experience), encoding="utf-8",
     )
     knowledge_hub_path.write_text(
         json.dumps(hub, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"

@@ -8,12 +8,12 @@
   :root { color-scheme: light; --ink:#142d42; --muted:#526a7c; --accent:#145d82; --line:#d7e4ea; --paper:#fff; }
   * { box-sizing:border-box; }
   body { margin:0; color:var(--ink); background:#f2f7f8; font:15px/1.45 system-ui,sans-serif; }
-  header { background:#143d52; color:white; padding:.65rem max(1.25rem,calc((100% - 1200px)/2)); }
+  header { background:#143d52; color:white; padding:.65rem 1.25rem; overflow-wrap:anywhere; }
   header h1 { font-size:1.5rem; margin:0; } header p { margin:.1rem 0 0; color:#d5e7ee; }
-  nav { display:flex; gap:.3rem; overflow-x:auto; background:white; border-bottom:1px solid var(--line); padding:.35rem max(1.25rem,calc((100% - 1200px)/2)); }
-  nav a { white-space:nowrap; padding:.45rem .7rem; border-radius:.4rem; color:var(--accent); text-decoration:none; font-weight:650; }
+  nav { display:flex; flex-wrap:wrap; gap:.3rem; background:white; border-bottom:1px solid var(--line); padding:.35rem 1.25rem; }
+  nav a { overflow-wrap:anywhere; padding:.45rem .7rem; border-radius:.4rem; color:var(--accent); text-decoration:none; font-weight:650; }
   nav a:hover, nav a[aria-current="page"] { background:#dff0f4; }
-  main { max-width:1200px; margin:auto; padding:.7rem 1.25rem 3rem; }
+  main { padding:.7rem 1.25rem 3rem; overflow-wrap:anywhere; }
   section[hidden] { display:none; }
   h2 { margin:.2rem 0 .7rem; font-size:1.35rem; } h3 { margin:.1rem 0 .5rem; font-size:1rem; }
   p { margin:.35rem 0 .65rem; } ul,ol { margin:.4rem 0; padding-left:1.3rem; }
@@ -21,7 +21,7 @@
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:.8rem; }
   .card { background:var(--paper); border:1px solid var(--line); border-radius:.7rem; padding:1rem; min-width:0; overflow-wrap:anywhere; }
   #overview { line-height:1.35; } #overview .card { padding:.7rem; }
-  .overview-purpose { font-size:1.05rem; } .overview-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .overview-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
   .overview-grid ul { padding-left:1.1rem; }
   .defer { margin-top:.4rem; } .defer details { font-size:.9rem; }
   .stack { display:grid; gap:.8rem; } .block { margin:1.2rem 0; }
@@ -47,23 +47,23 @@
 <body>
 <header><h1>$title</h1><p>Knowledge Hub · Repository onboarding</p></header>
 <nav aria-label="Knowledge Hub views">
-  <a href="#overview">Overview</a><a href="#start-here">Start Here</a><a href="#learning-path">Learning Path</a>$business_nav<a href="#architecture">Architecture</a>$framework_nav
+  <a href="#overview">Repository Guide</a><a href="#core-concepts">Core Concepts</a><a href="#learning-path">Learning Path</a><a href="#workflows">Workflows</a><a href="#architecture">Architecture &amp; Evidence</a>$business_nav$framework_nav
   $modules_nav$api_nav<a href="#week">First Week</a>
   $visual_nav<a href="#artifacts">Artifact Explorer</a>
 </nav>
 <main>
-  <section id="overview">
-    <h2>$overview_heading</h2>
-    <p class="notice">$notice</p>
-    <div class="card overview-purpose"><h3>Repository purpose</h3><p>$purpose</p></div>
-    <div class="grid overview-grid block">
-      $overview_cards
-    </div>
-    $overview_extra
-    $defer_section
+  $overview_section
+    <details class="block">
+      <summary>Analysis details</summary>
+      <p class="notice">$notice</p>
+      <div class="grid overview-grid block">$overview_cards</div>
+      $overview_extra
+      $defer_section
+    </details>
   </section>
-  $start_here_section
+  $concepts_section
   $learning_path_section
+  $workflows_section
   $business_section
   <section id="architecture">
     <h2>Architecture View</h2><div class="card"><h3>Architecture overview</h3><p>$architecture_description</p><p><strong>Technologies:</strong> $technologies</p></div>
@@ -85,7 +85,9 @@
   const sections = [...document.querySelectorAll("main > section")];
   const navLinks = [...document.querySelectorAll("nav a")];
   function showView() {
-    const requested = location.hash.slice(1);
+    const hash = location.hash.slice(1);
+    const requested = hash === "analysis-overview" ? "overview" : hash === "read-files" ? "learning-path" : hash === "start-here" ? "learning-path" : hash === "important-findings" ? "workflows" : hash === "capabilities" ? "core-concepts" : hash;
+    if (hash === "analysis-overview") document.querySelector("#overview > details").open = true;
     const selected = sections.some(section => section.id === requested) ? requested : "overview";
     sections.forEach(section => { section.hidden = section.id !== selected; });
     navLinks.forEach(link => {
