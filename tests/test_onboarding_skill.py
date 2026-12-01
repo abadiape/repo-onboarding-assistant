@@ -270,6 +270,8 @@ def test_run_onboarding_end_to_end(tmp_path):
         "repository_symbols.json",
         "call_graph.json",
         "call_graph_analysis.json",
+        "resolution_gap_report.json",
+        "model_relationships.json",
         "architecture_summary.md",
         "architecture_map.json",
         "business_domains.md",

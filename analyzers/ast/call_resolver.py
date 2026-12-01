@@ -5,6 +5,7 @@ import ast
 from collections import defaultdict
 from dataclasses import dataclass
 
+from analyzers.ast.parser import Import
 from analyzers.ast.relationship_resolver import Context, _expression, _static_reference
 from models.symbols import CallEdge, Relationship, Symbol
 
@@ -26,9 +27,51 @@ def discover_calls(
         return []
     by_id = contexts[0].by_id
     children = contexts[0].children
+    contexts_by_module = {context.module_id: context for context in contexts}
+    imports_by_binding: dict[tuple[str, str], list[tuple[Import, Relationship]]] = {}
+    for context in contexts:
+        for item, relation in context.imports:
+            if item.name and item.name != "*":
+                imports_by_binding.setdefault((item.source_id, item.alias or item.name), []).append((item, relation))
+
+    def imported_target(item: Import, relation: Relationship, seen: set[tuple[str, str]]) -> str | None:
+        target = by_id.get(relation.target_id)
+        if target is None or item.name is None:
+            return None
+        if target.kind != "module":
+            return target.id if target.kind in {"function", "method", "class"} else None
+        if target.qualified_name.rsplit(".", 1)[-1] == item.name:
+            return None
+        exported = contexts_by_module.get(target.id)
+        key = (target.id, item.name)
+        if exported is None or key in seen:
+            return None
+        entries = imports_by_binding.get(key, [])
+        if len(entries) != 1:
+            return None
+        nested_item, nested_relation = entries[0]
+        if exported.bindings.get(target.id, {}).get(item.name) != {nested_relation.target_id}:
+            return None
+        return imported_target(nested_item, nested_relation, seen | {key})
+
+    reexports: list[tuple[Context, str, str, str]] = []
+    for context in contexts:
+        for item, relation in context.imports:
+            if not item.name or item.name == "*":
+                continue
+            binding = item.alias or item.name
+            if context.bindings.get(item.source_id, {}).get(binding) != {relation.target_id}:
+                continue
+            target_id = imported_target(item, relation, set())
+            if target_id and target_id != relation.target_id:
+                reexports.append((context, item.source_id, binding, target_id))
+    for context, scope, binding, target_id in reexports:
+        context.bindings[scope][binding] = {target_id}
+
     bases: dict[str, set[str]] = defaultdict(set)
     unknown_bases: set[str] = set()
     fixture_names: dict[str, set[str]] = defaultdict(set)
+    fixture_targets: dict[tuple[str, str], str] = {}
     for relation in relationships:
         if relation.relationship_type in {"INHERITS", "IMPLEMENTS"}:
             if relation.target_id in by_id:
@@ -43,9 +86,13 @@ def discover_calls(
             names = relation.framework_metadata.get("fixture_names")
             if isinstance(names, list):
                 fixture_names[relation.source_id].update(name for name in names if isinstance(name, str))
+                for name in names:
+                    if isinstance(name, str):
+                        fixture_targets[relation.source_id, name] = relation.target_id
             name = relation.framework_metadata.get("fixture")
             if isinstance(name, str):
                 fixture_names[relation.source_id].add(name)
+                fixture_targets[relation.source_id, name] = relation.target_id
 
     method_cache: dict[tuple[str, str], Symbol | None] = {}
     decorators = {
@@ -53,6 +100,20 @@ def discover_calls(
         for context in contexts for node, symbol in context.declarations.items()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
+    return_classes: dict[str, str] = {}
+    for context in contexts:
+        for node, symbol in context.declarations.items():
+            if not isinstance(node, ast.FunctionDef) or len(node.body) != 1:
+                continue
+            statement = node.body[0]
+            if not isinstance(statement, ast.Return) or not isinstance(statement.value, ast.Call):
+                continue
+            reference = statement.value.func
+            if not _static_reference(reference):
+                continue
+            target = by_id.get(context.resolve(reference, symbol.id))
+            if target and target.kind == "class":
+                return_classes[symbol.id] = target.id
 
     def method(class_id: str, name: str) -> Symbol | None:
         key = (class_id, name)
@@ -93,11 +154,16 @@ def discover_calls(
                 kind = "classmethod" if "classmethod" in decorators[symbol.id] else "instance"
                 class_receivers[symbol.id] = (positional_args[0].arg, parent.id, kind)
             for arg in args:
+                annotated = False
                 if arg.annotation and _static_reference(arg.annotation):
                     target = by_id.get(context.resolve(arg.annotation, context.scope[node]))
                     if target and target.kind == "class":
                         kind = "framework" if arg.arg in fixture_names[symbol.id] else "heuristic"
                         receiver_candidates[(symbol.id, arg.arg)].append((target.id, kind))
+                        annotated = True
+                fixture_id = fixture_targets.get((symbol.id, arg.arg))
+                if not annotated and fixture_id in return_classes:
+                    receiver_candidates[(symbol.id, arg.arg)].append((return_classes[fixture_id], "framework"))
                 writes[(symbol.id, arg.arg)] += 1
             for arg in (node.args.vararg, node.args.kwarg):
                 if arg:
@@ -119,10 +185,17 @@ def discover_calls(
                 if class_ref is None or not _static_reference(class_ref):
                     continue
                 target = by_id.get(context.resolve(class_ref, scope))
-                if target and target.kind == "class":
+                class_id = target.id if target and target.kind == "class" else None
+                if (
+                    class_id is None and target and target.kind == "function"
+                    and not decorators.get(target.id) and target.id in return_classes
+                    and isinstance(value, ast.Call)
+                ):
+                    class_id = return_classes[target.id]
+                if class_id is not None:
                     for assigned in targets:
                         if isinstance(assigned, ast.Name):
-                            receiver_candidates[(scope, assigned.id)].append((target.id, "heuristic"))
+                            receiver_candidates[(scope, assigned.id)].append((class_id, "heuristic"))
 
         imported: dict[str, set[str]] = defaultdict(set)
         for item, _ in context.imports:

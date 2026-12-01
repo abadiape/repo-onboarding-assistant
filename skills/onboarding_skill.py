@@ -62,6 +62,7 @@ from analyzers.onboarding_analyzer import (
 )
 from analyzers.repository_archetype import analyze_repository_archetype
 from analyzers.repository_scan import scan_repository
+from analyzers.resolution_gaps import resolution_gap_report
 from analyzers.technical_onboarding import technical_markdown, technical_topics
 from artifacts.dashboard import render_dashboard_html
 from artifacts.knowledge_hub import build_knowledge_hub, render_knowledge_hub_html
@@ -190,6 +191,8 @@ def run_onboarding(
     symbols_path = out / "repository_symbols.json"
     call_graph_path = out / "call_graph.json"
     call_graph_analysis_path = out / "call_graph_analysis.json"
+    resolution_gap_path = out / "resolution_gap_report.json"
+    model_relationships_path = out / "model_relationships.json"
     architecture_summary_path = out / "architecture_summary.md"
     architecture_map_path = out / "architecture_map.json"
     business_domains_path = out / "business_domains.md"
@@ -288,6 +291,20 @@ def run_onboarding(
         json.dumps(call_graph_analysis, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
+    resolution_gap_path.write_text(
+        json.dumps(resolution_gap_report(model), ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    model_relationships_path.write_text(
+        json.dumps({
+            "description": "Static Django model field references; not call graph edges.",
+            "relationships": [
+                item for item in serialized_model["relationships"]
+                if item["relationship_type"] == "MODEL_FIELD_REFERENCE"
+            ],
+        }, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     architecture_summary_path.write_text(architecture_summary_md, encoding="utf-8")
     architecture_map_path.write_text(
         render_architecture_map_json(architecture), encoding="utf-8"
@@ -331,7 +348,7 @@ def run_onboarding(
     )
     artifact_names = [
         "summary.md", "learning_path.md", "repository_map.json", "repository_knowledge.json", "repository_symbols.json",
-        "call_graph.json", "call_graph_analysis.json",
+        "call_graph.json", "call_graph_analysis.json", "resolution_gap_report.json", "model_relationships.json",
         "architecture_summary.md", "architecture_map.json", "business_domains.md",
         "business_capabilities.md", "onboarding_priorities.md", "domain_map.json",
         "executive_summary.md", "critical_modules.md", "first_week_onboarding.md",

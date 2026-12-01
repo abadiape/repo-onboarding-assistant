@@ -42,13 +42,19 @@ class CallGraphAnalysis(TypedDict):
     isolated_symbol_count: int
     root_symbol_count: int
     leaf_symbol_count: int
+    resolved_dependency_symbol_count: int
+    resolved_dependency_coverage: float
+    reachable_symbol_count: int
+    reachable_symbol_coverage: float
+    largest_connected_components: list[int]
+    largest_component_coverage: float
 
 
 class CallGraphIndex:
     """Snapshot indexes over a symbol catalog and its call-site edges.
 
-    Direct calls return call sites; recursive traversals return unique symbol IDs
-    in breadth-first order. Unresolved calls have no traversable target.
+    Dependency views return unique symbol IDs in discovery order. Call-site
+    views retain duplicates and unresolved calls.
     """
 
     def __init__(self, symbols: Iterable[Symbol], edges: Iterable[CallEdge]) -> None:
@@ -90,13 +96,21 @@ class CallGraphIndex:
         if max_depth is not None and (not isinstance(max_depth, int) or isinstance(max_depth, bool) or max_depth < 0):
             raise ValueError("max_depth must be a non-negative integer or None")
 
-    def incoming_calls(self, symbol_id: str) -> list[CallEdge]:
+    def incoming_call_sites(self, symbol_id: str) -> list[CallEdge]:
         self._require_symbol(symbol_id)
         return list(self.incoming_index.get(symbol_id, ()))
 
-    def outgoing_calls(self, symbol_id: str) -> list[CallEdge]:
+    def outgoing_call_sites(self, symbol_id: str) -> list[CallEdge]:
         self._require_symbol(symbol_id)
         return list(self.outgoing_index.get(symbol_id, ()))
+
+    def incoming_calls(self, symbol_id: str) -> list[str]:
+        return list(dict.fromkeys(edge.caller_id for edge in self.incoming_call_sites(symbol_id)))
+
+    def outgoing_calls(self, symbol_id: str) -> list[str]:
+        return list(dict.fromkeys(
+            edge.callee_id for edge in self.outgoing_call_sites(symbol_id) if edge.callee_id is not None
+        ))
 
     def _reachable(self, symbol_id: str, max_depth: int | None, *, upstream: bool) -> list[str]:
         self._require_symbol(symbol_id)
@@ -181,8 +195,29 @@ class CallGraphIndex:
         roots = [summary(key) for key in sorted(self.symbol_index) if not fan_in.get(key)]
         leaves = [summary(key) for key in sorted(self.symbol_index) if not self.outgoing_index.get(key)]
         isolated = [item for item in leaves if not fan_in.get(item["id"])]
+        participating = set(fan_in) | {key for key, count in fan_out.items() if count}
+        unseen = set(participating)
+        components: list[int] = []
+        while unseen:
+            start = unseen.pop()
+            queue = deque([start])
+            size = 0
+            while queue:
+                current = queue.popleft()
+                size += 1
+                for edge in self.incoming_index.get(current, ()):
+                    if edge.caller_id in unseen:
+                        unseen.remove(edge.caller_id)
+                        queue.append(edge.caller_id)
+                for edge in self.outgoing_index.get(current, ()):
+                    if edge.callee_id is not None and edge.callee_id in unseen:
+                        unseen.remove(edge.callee_id)
+                        queue.append(edge.callee_id)
+            components.append(size)
+        components.sort(reverse=True)
+        node_count = len(self.symbol_index)
         return {
-            "total_nodes": len(self.symbol_index),
+            "total_nodes": node_count,
             "total_edges": len(self.edges),
             "resolved_edges": resolved,
             "resolution_rate": resolved / len(self.edges) if self.edges else 0.0,
@@ -199,4 +234,10 @@ class CallGraphIndex:
             "isolated_symbol_count": len(isolated),
             "root_symbol_count": len(roots),
             "leaf_symbol_count": len(leaves),
+            "resolved_dependency_symbol_count": len(participating),
+            "resolved_dependency_coverage": len(participating) / node_count if node_count else 0.0,
+            "reachable_symbol_count": len(fan_in),
+            "reachable_symbol_coverage": len(fan_in) / node_count if node_count else 0.0,
+            "largest_connected_components": components[:10],
+            "largest_component_coverage": components[0] / node_count if components and node_count else 0.0,
         }
