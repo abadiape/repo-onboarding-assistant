@@ -1,0 +1,220 @@
+import json
+
+from analyzers.architectural_insights import (
+    analyze_architectural_insights,
+    render_repository_architecture_story,
+)
+from analyzers.architecture_analyzer import extract_architecture
+from analyzers.repository_archetype import analyze_repository_archetype
+from analyzers.repository_scan import scan_repository
+from skills.onboarding_skill import run_onboarding
+
+
+def _write(root, files):
+    for path, content in files.items():
+        target = root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+
+def test_framework_routes_and_resolved_calls_become_execution_flows(tmp_path):
+    _write(tmp_path, {
+        "requirements.txt": "fastapi\nflask\ndjango\n",
+        "app.py": (
+            "from fastapi import FastAPI\n"
+            "from flask import Flask\n"
+            "app = FastAPI()\n"
+            "flask_app = Flask(__name__)\n"
+            "@app.post('/orders')\n"
+            "def create_order():\n"
+            "    return validate_order()\n"
+            "@flask_app.route('/health')\n"
+            "def health():\n"
+            "    return check_health()\n"
+            "def validate_order():\n"
+            "    return persist_order()\n"
+            "def persist_order():\n"
+            "    return 'saved'\n"
+            "def check_health():\n"
+            "    return 'ok'\n"
+        ),
+        "urls.py": (
+            "from django.urls import path\n"
+            "from views import order_view\n"
+            "urlpatterns = [path('orders/', order_view)]\n"
+        ),
+        "views.py": (
+            "def order_view(request):\n"
+            "    return render_order()\n"
+            "def render_order():\n"
+            "    return 'order'\n"
+        ),
+    })
+    model = scan_repository(tmp_path)
+    architecture = extract_architecture(model)
+    insights = analyze_architectural_insights(
+        model, architecture, analyze_repository_archetype(model),
+    )
+
+    route_entries = [item for item in insights.entry_points if "Route" in item["type"] or item["type"] == "Django View"]
+    assert {item["type"] for item in route_entries} >= {
+        "FastAPI Route", "Flask Route", "Django View",
+    }
+    assert any(item.get("route") == "/orders" for item in route_entries)
+    assert any(
+        flow["entry_point"]["symbol"].endswith("create_order")
+        and [step["symbol"].rsplit(".", 1)[-1] for step in flow["steps"]]
+        == ["create_order", "validate_order", "persist_order"]
+        for flow in insights.execution_flows
+    )
+    assert any("static call evidence" in flow["narrative"] for flow in insights.execution_flows)
+
+
+def test_python_cli_script_and_job_entry_points_are_discovered(tmp_path):
+    _write(tmp_path, {
+        "pyproject.toml": "[project]\nname = 'worker'\n",
+        "cli.py": (
+            "import argparse\n"
+            "def main():\n"
+            "    parser = argparse.ArgumentParser()\n"
+            "    parser.parse_args()\n"
+            "if __name__ == '__main__':\n"
+            "    main()\n"
+        ),
+        "commands.py": (
+            "from click import command\n"
+            "@command()\n"
+            "def inspect_repo():\n"
+            "    return summarize()\n"
+            "def summarize():\n"
+            "    return 'done'\n"
+        ),
+        "typer_cli.py": (
+            "from typer import Typer\n"
+            "app = Typer()\n"
+            "@app.command()\n"
+            "def publish():\n"
+            "    return 0\n"
+        ),
+        "jobs.py": (
+            "from celery import shared_task\n"
+            "from rq import job\n"
+            "@shared_task\n"
+            "def refresh_index():\n"
+            "    return 1\n"
+            "@job\n"
+            "def export_report():\n"
+            "    return 1\n"
+            "@scheduler.scheduled_job('interval', minutes=5)\n"
+            "def refresh_cache():\n"
+            "    return 1\n"
+        ),
+    })
+    model = scan_repository(tmp_path)
+    insights = analyze_architectural_insights(
+        model, extract_architecture(model), analyze_repository_archetype(model),
+    )
+    entries = {(item["type"], item["framework"]) for item in insights.entry_points}
+
+    assert ("CLI Command", "argparse") in entries
+    assert ("CLI Command", "Click") in entries
+    assert ("CLI Command", "Typer") in entries
+    assert ("Python Script", "Python") in entries
+    assert ("Background Job", "Celery") in entries
+    assert ("Background Job", "RQ") in entries
+    assert ("Scheduled Job", "Scheduler") in entries
+    story = render_repository_architecture_story(
+        model, extract_architecture(model), analyze_repository_archetype(model), insights,
+    )
+    assert "commands, execution paths, and supporting utilities" in story
+    assert any(
+        flow["entry_point"]["symbol"].endswith("inspect_repo")
+        and [step["symbol"].rsplit(".", 1)[-1] for step in flow["steps"]]
+        == ["inspect_repo", "summarize"]
+        for flow in insights.execution_flows
+    )
+
+
+def test_test_fixture_routes_and_calls_are_not_production_architecture(tmp_path):
+    _write(tmp_path, {
+        "requirements.txt": "fastapi\n",
+        "app.py": (
+            "from fastapi import FastAPI\n"
+            "app = FastAPI()\n"
+            "@app.get('/real')\n"
+            "def real_route():\n"
+            "    return core()\n"
+            "def core():\n"
+            "    return 'ok'\n"
+        ),
+        "tests/test_fixture_routes.py": (
+            "from fastapi import FastAPI\n"
+            "app = FastAPI()\n"
+            "@app.get('/fake')\n"
+            "def fake_route():\n"
+            "    return test_helper()\n"
+            "def test_helper():\n"
+            "    return 'fixture'\n"
+        ),
+    })
+    model = scan_repository(tmp_path)
+    insights = analyze_architectural_insights(
+        model, extract_architecture(model), analyze_repository_archetype(model),
+    )
+
+    assert {item["route"] for item in insights.entry_points if item.get("route")} == {"/real"}
+    assert all(not item["file"].startswith("tests/") for item in insights.entry_points)
+    assert all(not item["file"].startswith("tests/") for item in insights.hotspots)
+    assert all(
+        not step["file"].startswith("tests/")
+        for flow in insights.execution_flows for step in flow["steps"]
+    )
+
+
+def test_end_to_end_architectural_artifacts_story_and_hub(tmp_path):
+    repo = tmp_path / "checkout"
+    _write(repo, {
+        "README.md": "# Checkout API\n\nA FastAPI service for checkout.\n",
+        "requirements.txt": "fastapi\n",
+        "app.py": (
+            "from fastapi import FastAPI\n"
+            "app = FastAPI()\n"
+            "@app.post('/checkout')\n"
+            "def checkout():\n"
+            "    return checkout_service()\n"
+            "def checkout_service():\n"
+            "    validate_order()\n"
+            "    return persist_order()\n"
+            "def validate_order():\n"
+            "    return True\n"
+            "def persist_order():\n"
+            "    return 'saved'\n"
+        ),
+    })
+    out = tmp_path / "out"
+    result = run_onboarding(repo, out)
+
+    expected = {
+        "entry_points.json", "architectural_hotspots.json", "execution_flows.json",
+        "call_flow_report.md", "repository_story.md",
+    }
+    assert expected <= {item.name for item in result.artifacts}
+    entry_points = json.loads((out / "entry_points.json").read_text())
+    hotspots = json.loads((out / "architectural_hotspots.json").read_text())
+    flows = json.loads((out / "execution_flows.json").read_text())
+    hub = json.loads((out / "knowledge_hub.json").read_text())
+    assert any(item["type"] == "FastAPI Route" for item in entry_points["entry_points"])
+    assert any("fan-out" in item["reason"] for item in hotspots["hotspots"])
+    assert any("checkout_service" in flow["narrative"] for flow in flows["flows"])
+    assert {
+        "entry_points", "critical_components", "architectural_hotspots",
+        "resolved_execution_flows",
+        "dependency_overview", "suggested_learning_path",
+    } <= set(hub["architecture"])
+    html = (out / "knowledge_hub.html").read_text()
+    assert all(section in html for section in {
+        "Entry Points", "Critical Components", "Architectural Hotspots",
+        "Main Execution Flows", "Suggested Learning Path",
+    })
+    assert "Architectural Overview" in (out / "repository_story.md").read_text()
+    assert "checkout_service" in (out / "call_flow_report.md").read_text()

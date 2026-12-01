@@ -111,6 +111,17 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         path=str(out / "architecture_map.json"),
         description="Machine-readable architecture components and relationships.",
     ))
+    for name, description in (
+        ("entry_points.json", "Detected framework, script, command, job, and public API entry points."),
+        ("architectural_hotspots.json", "High-connectivity symbols and significant architectural components."),
+        ("execution_flows.json", "Static call paths discovered from detected entry points."),
+    ):
+        registry.register(Artifact(
+            name=name,
+            type=ArtifactType.JSON,
+            path=str(out / name),
+            description=description,
+        ))
     registry.register(Artifact(
         name="business_domains.md",
         type=ArtifactType.MARKDOWN,
@@ -175,6 +186,11 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
             "repository_story.md",
             (out / "repository_story.md"),
             "Repository-specific explanation of business flows, domains, and customizations.",
+        ),
+        (
+            "call_flow_report.md",
+            (out / "call_flow_report.md"),
+            "Human-readable narratives for resolved static execution paths.",
         ),
         (
             "business_risk_story.md",

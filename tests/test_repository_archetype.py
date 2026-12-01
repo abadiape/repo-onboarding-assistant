@@ -61,6 +61,8 @@ def test_technical_hub_does_not_infer_commerce_from_incidental_terms(tmp_path):
     assert hub["learning_path"][0]["title"] == "Public APIs"
     html = (out / "knowledge_hub.html").read_text()
     assert "Public APIs" in html and "Integration Points" in html
+    story = (out / "repository_story.md").read_text()
+    assert "public APIs, core modules, and extension points" in story
     assert 'id="business"' not in html
     assert "Business focus" not in html
     assert "No actionable business workflows" not in html

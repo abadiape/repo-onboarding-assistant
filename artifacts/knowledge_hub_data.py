@@ -5,6 +5,10 @@ from dataclasses import asdict
 from pathlib import PurePosixPath
 from typing import Any
 
+from analyzers.architectural_insights import (
+    ArchitecturalInsights,
+    analyze_architectural_insights,
+)
 from analyzers.business_insights import first_week_onboarding_plan
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import repository_purpose, technical_topics
@@ -81,8 +85,12 @@ def build_knowledge_hub(
     narrative: BusinessNarrative,
     artifact_names: list[str],
     archetype: ArchetypeResult | None = None,
+    architectural_insights: ArchitecturalInsights | None = None,
 ) -> dict[str, Any]:
     """Aggregate analyzer results without reading generated Markdown."""
+    architectural_insights = architectural_insights or analyze_architectural_insights(
+        model, architecture, archetype,
+    )
     components = {item.id: item.name for item in architecture.components}
     relationships = [
         {"source": components[item.source], "target": components[item.target], "label": item.type,
@@ -226,6 +234,15 @@ def build_knowledge_hub(
             "layers": [asdict(item) for item in architecture.layers],
             "components": [asdict(item) for item in architecture.components],
             "execution_flows": architecture.execution_flows,
+            "entry_points": architectural_insights.entry_points,
+            "critical_components": [
+                item for item in architectural_insights.hotspots
+                if item["kind"] == "architectural_component"
+            ],
+            "architectural_hotspots": architectural_insights.hotspots,
+            "resolved_execution_flows": architectural_insights.execution_flows,
+            "dependency_overview": architectural_insights.dependency_overview,
+            "suggested_learning_path": architectural_insights.learning_path,
             "observations": observations,
             "optional_integrations": architecture.optional_integrations,
         },

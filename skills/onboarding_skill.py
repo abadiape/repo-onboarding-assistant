@@ -31,6 +31,11 @@ from analyzers.architecture_analyzer import (
     render_subsystem_map_mermaid,
     render_system_overview_mermaid,
 )
+from analyzers.architectural_insights import (
+    analyze_architectural_insights,
+    render_call_flow_report,
+    render_repository_architecture_story,
+)
 from analyzers.business_insights import (
     analyze_business_insights,
     render_business_insights_markdown,
@@ -95,6 +100,10 @@ def run_onboarding(
     model: RepositoryModel = scan_repository(repo_path)
     archetype = analyze_repository_archetype(model)
     architecture = extract_architecture(model)
+    call_graph_analysis = CallGraphIndex(model.symbols, model.call_edges).analyze()
+    architectural_insights = analyze_architectural_insights(
+        model, architecture, archetype,
+    )
     domains = analyze_domains(model, architecture, archetype)
     business_insights = analyze_business_insights(architecture, domains, archetype, model)
     insights = analyze_inventory(model, architecture)
@@ -175,6 +184,10 @@ def run_onboarding(
         repository_story_md = technical("Repository Story")
         business_risk_story_md = technical("Change Considerations", selected_plan=[])
         first_day_briefing_md = technical("First-Day Briefing", selected_topics=topics[:2], selected_plan=plan[:1])
+    repository_story_md += "\n" + render_repository_architecture_story(
+        model, architecture, archetype, architectural_insights,
+    )
+    call_flow_report_md = render_call_flow_report(architectural_insights, model.repository_name)
     architecture_summary_md = render_architecture_summary_markdown(architecture)
     diagrams = {
         "system_overview.mmd": render_system_overview_mermaid(architecture),
@@ -195,6 +208,10 @@ def run_onboarding(
     model_relationships_path = out / "model_relationships.json"
     architecture_summary_path = out / "architecture_summary.md"
     architecture_map_path = out / "architecture_map.json"
+    entry_points_path = out / "entry_points.json"
+    architectural_hotspots_path = out / "architectural_hotspots.json"
+    execution_flows_path = out / "execution_flows.json"
+    call_flow_report_path = out / "call_flow_report.md"
     business_domains_path = out / "business_domains.md"
     business_capabilities_path = out / "business_capabilities.md"
     onboarding_priorities_path = out / "onboarding_priorities.md"
@@ -286,7 +303,6 @@ def run_onboarding(
         }, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    call_graph_analysis = CallGraphIndex(model.symbols, model.call_edges).analyze()
     call_graph_analysis_path.write_text(
         json.dumps(call_graph_analysis, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -309,6 +325,19 @@ def run_onboarding(
     architecture_map_path.write_text(
         render_architecture_map_json(architecture), encoding="utf-8"
     )
+    entry_points_path.write_text(
+        json.dumps({"entry_points": architectural_insights.entry_points}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    architectural_hotspots_path.write_text(
+        json.dumps({"hotspots": architectural_insights.hotspots}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    execution_flows_path.write_text(
+        json.dumps({"flows": architectural_insights.execution_flows}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    call_flow_report_path.write_text(call_flow_report_md, encoding="utf-8")
     business_domains_path.write_text(business_domains_md, encoding="utf-8")
     business_capabilities_path.write_text(business_capabilities_md, encoding="utf-8")
     onboarding_priorities_path.write_text(onboarding_priorities_md, encoding="utf-8")
@@ -350,6 +379,8 @@ def run_onboarding(
         "summary.md", "learning_path.md", "repository_map.json", "repository_knowledge.json", "repository_symbols.json",
         "call_graph.json", "call_graph_analysis.json", "resolution_gap_report.json", "model_relationships.json",
         "architecture_summary.md", "architecture_map.json", "business_domains.md",
+        "entry_points.json", "architectural_hotspots.json", "execution_flows.json",
+        "call_flow_report.md",
         "business_capabilities.md", "onboarding_priorities.md", "domain_map.json",
         "executive_summary.md", "critical_modules.md", "first_week_onboarding.md",
         "business_insights.md", "business_story.md", "critical_workflows.md",
@@ -357,7 +388,10 @@ def run_onboarding(
         "first_day_briefing.md", *diagrams, "dashboard.html", "knowledge_hub.json",
         "manifest.json",
     ]
-    hub = build_knowledge_hub(model, architecture, domains, business_insights, narrative, artifact_names, archetype)
+    hub = build_knowledge_hub(
+        model, architecture, domains, business_insights, narrative, artifact_names,
+        archetype, architectural_insights,
+    )
     knowledge_hub_path.write_text(
         json.dumps(hub, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
