@@ -377,6 +377,91 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     flow_section = (
         f'<div class="block"><h2>Execution Flow</h2><p class="notice">A conceptual path based on inferred relationships, not a runtime trace. Open the legend to inspect role definitions and evidence.</p>{_diagram(hub["visualizations"][1], 10, component_details)}</div>'
     ) if hub["visualizations"][1]["edges"] else ""
+    entry_point_cards = "".join(
+        '<article class="card"><h3>' + _e(item["type"]) + '</h3>'
+        f'<p><strong>Symbol:</strong> {_e(item["symbol"])}</p>'
+        f'<p><strong>File:</strong> {_e(item["file"])}</p>'
+        + (f'<p><strong>Route:</strong> {_e(item["route"])}</p>' if item.get("route") else "")
+        + (f'<p><strong>Methods:</strong> {_e(", ".join(item["http_methods"]))}</p>' if item.get("http_methods") else "")
+        + (f'<p><strong>Framework:</strong> {_e(item["framework"])}</p>' if item.get("framework") else "")
+        + '</article>'
+        for item in architecture.get("entry_points", [])[:12]
+    ) or '<p class="empty">No code-level entry points were identified.</p>'
+    critical_component_cards = "".join(
+        '<article class="card"><h3>' + _e(item["symbol"]) + '</h3>'
+        + (f'<p><strong>File:</strong> {_e(item["file"])}</p>' if item.get("file") else "")
+        + f'<p>{_e(item["reason"])}</p></article>'
+        for item in architecture.get("critical_components", [])[:10]
+    ) or '<p class="empty">No critical architectural components were identified.</p>'
+    hotspot_cards = "".join(
+        '<article class="card"><h3>' + _e(item["symbol"]) + '</h3>'
+        + (f'<p><strong>File:</strong> {_e(item["file"])}</p>' if item.get("file") else "")
+        + f'<p>{_e(item["reason"])}</p>'
+        + f'<p><strong>Fan-in:</strong> {_e(item.get("fan_in", 0))}; '
+        f'<strong>Fan-out:</strong> {_e(item.get("fan_out", 0))}; '
+        f'<strong>Reachable:</strong> {_e(item.get("upstream_reachability", 0))} upstream, '
+        f'{_e(item.get("downstream_reachability", 0))} downstream.</p></article>'
+        for item in architecture.get("architectural_hotspots", [])
+        if item.get("kind") == "symbol"
+    ) or '<p class="empty">No high-connectivity or high-reachability symbols were identified.</p>'
+    resolved_flow_cards = "".join(
+        f'<article class="card"><h3>{_e(item["name"])}</h3><p>{_e(item["narrative"])}</p>'
+        + '<ol>' + "".join(
+            f'<li><strong>{_e(step["symbol"])}</strong> — {_e(step["role"])} '
+            f'(<code>{_e(step["file"])}</code>)</li>'
+            for step in item["steps"]
+        ) + '</ol></article>'
+        for item in architecture.get("resolved_execution_flows", [])[:12]
+    ) or '<p class="empty">No resolved call paths from detected entry points were found.</p>'
+    dependency_overview = architecture.get("dependency_overview", {})
+    dependency_text = (
+        f'<p><strong>Frameworks:</strong> {_e(", ".join(dependency_overview.get("frameworks", [])) or "Not detected")}</p>'
+        f'<p><strong>Data stores:</strong> {_e(", ".join(dependency_overview.get("data_stores", [])) or "None inferred")}</p>'
+        f'<p><strong>External dependencies:</strong> {_e(", ".join(dependency_overview.get("external_dependencies", [])) or "None inferred")}</p>'
+        f'<p><strong>Structure:</strong> {_e(dependency_overview.get("component_count", 0))} components, '
+        f'{_e(dependency_overview.get("relationship_count", 0))} architectural relationships; '
+        f'{_e(dependency_overview.get("resolved_call_count", 0))} of '
+        f'{_e(dependency_overview.get("total_call_count", 0))} calls resolved.</p>'
+        f'<p class="notice">{_e(dependency_overview.get("note", ""))}</p>'
+    )
+    learning_steps = architecture.get("suggested_learning_path", [])
+    entry_point_count = len(architecture.get("entry_points", []))
+    entry_point_notice = (
+        f" Showing 12 of {entry_point_count}; see entry_points.json for the full list."
+        if entry_point_count > 12 else ""
+    )
+    execution_flow_count = len(architecture.get("resolved_execution_flows", []))
+    execution_flow_notice = (
+        f" Showing 12 of {execution_flow_count}; see execution_flows.json for the full list."
+        if execution_flow_count > 12 else ""
+    )
+    critical_component_count = len(architecture.get("critical_components", []))
+    critical_component_notice = (
+        f" Showing 10 of {critical_component_count}; see architectural_hotspots.json for the full list."
+        if critical_component_count > 10 else ""
+    )
+    architecture_learning = (
+        '<ol>' + "".join(
+            f'<li><strong>{_e(item["title"])}</strong> — {_e(item["detail"])}</li>'
+            for item in learning_steps
+        ) + '</ol>'
+    ) or '<p class="empty">Begin with the README and ask a maintainer for the primary workflow.</p>'
+    architectural_insights_section = (
+        '<div class="block"><h2>Entry Points</h2><p class="notice">Detected statically from framework relationships, Python declarations, and repository conventions.'
+        f'{_e(entry_point_notice)}</p>'
+        f'<div class="grid">{entry_point_cards}</div></div>'
+        '<div class="block"><h2>Critical Components</h2>'
+        f'<p class="notice">{_e(critical_component_notice)}</p>'
+        f'<div class="grid">{critical_component_cards}</div></div>'
+        '<div class="block"><h2>Architectural Hotspots</h2>'
+        '<p class="notice">Fan-in, fan-out, and reachability count resolved static symbol relationships; they are prioritization signals, not measured runtime importance.</p>'
+        f'<div class="grid">{hotspot_cards}</div></div>'
+        '<div class="block"><h2>Main Execution Flows</h2>'
+        f'<p class="notice">Resolved static call paths; not runtime traces or guaranteed business order.{_e(execution_flow_notice)}</p>'
+        f'<div class="grid">{resolved_flow_cards}</div></div>'
+        f'<div class="block"><h2>Dependency Overview</h2><article class="card">{dependency_text}</article></div>'
+        f'<div class="block"><h2>Suggested Learning Path</h2><article class="card">{architecture_learning}</article></div>'
+    )
     layers_section = f'<div class="block"><h2>Architectural Layers</h2><div class="grid">{layers}</div></div>' if architecture["layers"] else ""
     components_section = f'<div class="block"><h2>Major Components</h2><div class="grid">{components}</div></div>' if architecture["components"] else ""
     relationship_cards = []
@@ -479,6 +564,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         ) if architecture.get("observations") else "",
         framework_nav=framework_nav, framework_section=framework_section,
         technologies=_e(", ".join(architecture["languages"] + architecture["frameworks"]) or "Not detected"),
+        architectural_insights_section=architectural_insights_section,
         layers_section=layers_section, components_section=components_section, flow_section=flow_section,
         symbol_relationships_section=symbol_relationships_section,
         week=week, artifacts=artifacts,

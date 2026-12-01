@@ -274,6 +274,20 @@ to the README. A Python package initializer that re-exports local modules is
 identified as a public API starting point, not necessarily a runtime entry
 point.
 
+Architectural insights also produce `entry_points.json`,
+`architectural_hotspots.json`, and `execution_flows.json`, plus a
+human-readable `call_flow_report.md`. Entry points combine supported framework
+route relationships, Python script/CLI/job declarations, repository entry-file
+conventions, and public exports for libraries; test, example, vendor, and
+generated paths are excluded from these production-oriented findings. Hotspots
+use resolved call-graph fan-in/fan-out, bounded dependency reachability, and
+architecture significance as centrality approximations. Execution flows are
+bounded paths through resolved local Python calls, starting at detected
+symbols, with up to three paths per entry point and traversal depth eight; they
+do not prove runtime reachability, ordering, or complete business
+behavior. `repository_story.md` and the Knowledge Hub present these findings
+with learning paths adapted to the detected repository archetype.
+
 ### Domain Discovery
 
 Repository archetype classification uses bounded README and manifest
