@@ -117,6 +117,7 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         ("execution_flows.json", "Static call paths discovered from detected entry points."),
         ("architectural_flows.json", "Heuristic flow families synthesized from resolved static call paths."),
         ("architectural_capabilities.json", "Deterministic capabilities inferred from independent repository evidence."),
+        ("architectural_workflows.json", "Deterministic domain workflows synthesized from multiple capabilities and repository evidence."),
     ):
         registry.register(Artifact(
             name=name,

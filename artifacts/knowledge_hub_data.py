@@ -13,6 +13,7 @@ from analyzers.architectural_capabilities import (
     capabilities_to_dict,
     discover_architectural_capabilities,
 )
+from analyzers.domain_workflows import discover_domain_workflows, workflows_to_dict
 from analyzers.business_insights import first_week_onboarding_plan
 from analyzers.flow_synthesis import FlowSynthesizer
 from analyzers.repository_relevance import classify_path
@@ -109,6 +110,16 @@ def build_knowledge_hub(
         architectural_insights.entry_points,
         architectural_insights.hotspots,
         architectural_insights.execution_flows,
+    )
+    domain_workflows = discover_domain_workflows(
+        model,
+        architecture,
+        architectural_capabilities,
+        [asdict(flow) for flow in architectural_flows],
+        archetype,
+        artifact_names,
+        architectural_insights.entry_points,
+        architectural_insights.hotspots,
     )
     components = {item.id: item.name for item in architecture.components}
     relationships = [
@@ -262,6 +273,7 @@ def build_knowledge_hub(
             "resolved_execution_flows": architectural_insights.execution_flows,
             "architectural_flows": [asdict(flow) for flow in architectural_flows],
             "architectural_capabilities": capabilities_to_dict(architectural_capabilities),
+            "domain_workflows": workflows_to_dict(domain_workflows),
             "dependency_overview": architectural_insights.dependency_overview,
             "suggested_learning_path": architectural_insights.learning_path,
             "observations": observations,

@@ -446,6 +446,22 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         + '</article>'
         for item in architecture.get("architectural_capabilities", [])
     ) or '<p class="empty">No architectural capabilities were inferred from multiple evidence sources.</p>'
+    workflow_cards = "".join(
+        f'<article class="card"><h3>{_e(item["name"])}</h3>'
+        f'<p>{_e(item["description"])}</p>'
+        + (
+            '<ol>' + "".join(
+                f'<li><strong>{_e(stage["title"])}</strong> — {_e(stage["description"])}</li>'
+                for stage in item.get("stages", [])
+            ) + '</ol>'
+            if item.get("stages") else '<p class="empty">No ordered stages were inferred.</p>'
+        )
+        + '<p><strong>Contributing capabilities:</strong> '
+        + _e(", ".join(item.get("capabilities", [])) or "Not inferred") + '</p>'
+        + f'<p><strong>Confidence:</strong> {_e(format(item["confidence"], ".0%"))}</p>'
+        + '</article>'
+        for item in architecture.get("domain_workflows", [])
+    ) or '<p class="empty">No domain workflows were inferred from multiple capabilities and evidence sources.</p>'
     dependency_overview = architecture.get("dependency_overview", {})
     dependency_text = (
         f'<p><strong>Frameworks:</strong> {_e(", ".join(dependency_overview.get("frameworks", [])) or "Not detected")}</p>'
@@ -486,6 +502,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         '<div class="block"><h2>Architectural Capabilities</h2>'
         '<p class="notice">Deterministic capability matches supported by multiple independent evidence types; confidence is a heuristic, not a probability.</p>'
         f'<div class="grid">{capability_cards}</div></div>'
+        '<div class="block"><h2>Domain Workflows</h2>'
+        '<p class="notice">Deterministic, evidence-based summaries of how repository capabilities combine into system-level activities; confidence is a heuristic, not a probability.</p>'
+        f'<div class="grid">{workflow_cards}</div></div>'
         '<div class="block"><h2>Architectural Flows</h2>'
         '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe the representative path, not a sequence across all evidence.</p>'
         f'<div class="grid">{architectural_flow_cards}</div></div>'
