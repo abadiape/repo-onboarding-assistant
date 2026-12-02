@@ -140,19 +140,19 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         name="business_domains.md",
         type=ArtifactType.MARKDOWN,
         path=str(out / "business_domains.md"),
-        description="Business domains, related custom modules, and evidence.",
+        description="Repository domains or technical concepts and their supporting evidence.",
     ))
     registry.register(Artifact(
         name="business_capabilities.md",
         type=ArtifactType.MARKDOWN,
         path=str(out / "business_capabilities.md"),
-        description="Business capabilities and inferred external ownership boundaries.",
+        description="Inferred business or technical capabilities and supporting evidence.",
     ))
     registry.register(Artifact(
         name="onboarding_priorities.md",
         type=ArtifactType.MARKDOWN,
         path=str(out / "onboarding_priorities.md"),
-        description="Business-focused onboarding priorities and areas to defer initially.",
+        description="Suggested onboarding priorities and learning sequence.",
     ))
     registry.register(Artifact(
         name="domain_map.json",
@@ -164,42 +164,42 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         (
             "executive_summary.md",
             (out / "executive_summary.md"),
-            "Concise business-value summary and recommended initial focus.",
+            "Concise repository overview and recommended initial focus.",
         ),
         (
             "critical_modules.md",
             (out / "critical_modules.md"),
-            "Top-ranked custom modules with domain ownership, impact, and rationale.",
+            "Suggested starting areas, with their roles and supporting evidence.",
         ),
         (
             "first_week_onboarding.md",
             (out / "first_week_onboarding.md"),
-            "Five-day onboarding plan focused on business domains and critical workflows.",
+            "Five-day onboarding plan tailored to the repository.",
         ),
         (
             "business_insights.md",
             (out / "business_insights.md"),
-            "Evidence-based business impact and onboarding recommendations.",
+            "Repository insights and evidence-based onboarding recommendations.",
         ),
         (
             "business_story.md",
             (out / "business_story.md"),
-            "Narrative explanation of the inferred business purpose, flow, and priorities.",
+            "Narrative explanation of the repository's purpose, concepts, and priorities.",
         ),
         (
             "critical_workflows.md",
             (out / "critical_workflows.md"),
-            "Capability-based workflow guides with domains, modules, and onboarding significance.",
+            "Guidance on important workflows or technical execution and integration.",
         ),
         (
             "first_week_story.md",
             (out / "first_week_story.md"),
-            "Narrative five-day learning sequence based on discovered business priorities.",
+            "Narrative five-day learning sequence based on repository evidence.",
         ),
         (
             "repository_story.md",
             (out / "repository_story.md"),
-            "Repository-specific explanation of business flows, domains, and customizations.",
+            "Repository-specific narrative and architectural overview.",
         ),
         (
             "call_flow_report.md",
@@ -209,12 +209,12 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
         (
             "business_risk_story.md",
             (out / "business_risk_story.md"),
-            "Heuristic onboarding sensitivity narrative for directly supported business areas.",
+            "Inferred business sensitivities or technical change considerations.",
         ),
         (
             "first_day_briefing.md",
             (out / "first_day_briefing.md"),
-            "Concise first-day introduction to this repository's business areas and learning order.",
+            "Concise first-day introduction and suggested learning order.",
         ),
     ):
         registry.register(Artifact(
@@ -224,10 +224,16 @@ def register_artifacts(out: Path, diagram_paths: dict[str, Path]) -> ArtifactReg
             description=description,
         ))
     mermaid_type = getattr(ArtifactType, "MERMAID", "mermaid")
+    diagram_descriptions = {
+        "system_overview.mmd": "High-level diagram of inferred component relationships.",
+        "execution_flow.mmd": "Diagram of the inferred conceptual execution flow.",
+        "subsystem_map.mmd": "Diagram of components grouped by architectural boundary.",
+        "module_graph.mmd": "Optional diagram focused on the selected module or area.",
+    }
     for name, diagram_path in diagram_paths.items():
         registry.register(Artifact(
             name=name, type=mermaid_type, path=str(diagram_path),
-            description=f"Mermaid visualization generated from ArchitectureModel: {name}.",
+            description=diagram_descriptions.get(name, "Mermaid visualization generated from the architecture model."),
         ))
     registry.register(Artifact(
         name="dashboard.html",

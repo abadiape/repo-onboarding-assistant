@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import re
+import textwrap
 from html import escape
 from pathlib import Path
 from string import Template
@@ -149,6 +150,61 @@ def _framework_relationship_groups(
     return "".join(groups), len(groups)
 
 
+def _execution_flow_cards(flows: list[dict[str, Any]]) -> str:
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for index, flow in enumerate(flows):
+        entry = flow.get("entry_point", {})
+        key = entry.get("symbol_id") or f"flow-{index}"
+        groups.setdefault(key, []).append(flow)
+
+    def steps_list(steps: list[dict[str, Any]], start: int = 1) -> str:
+        return f'<ol start="{start}">' + "".join(
+            f'<li><strong>{_e(step["symbol"])}</strong> — {_e(step["role"])} '
+            f'(<code>{_e(step["file"])}</code>)</li>'
+            for step in steps
+        ) + '</ol>'
+
+    cards = []
+    for group in groups.values():
+        paths = []
+        for flow in group:
+            if not any(path["steps"] == flow["steps"] for path in paths):
+                paths.append(flow)
+        entry_types = list(dict.fromkeys(
+            flow.get("entry_point", {}).get("type")
+            for flow in group if flow.get("entry_point", {}).get("type")
+        ))
+        entry_notice = (
+            '<p class="notice">Entry point: ' + _e(", ".join(entry_types)) + '</p>'
+            if entry_types else ""
+        )
+        if len(paths) == 1:
+            body = steps_list(paths[0]["steps"])
+        else:
+            prefix = []
+            for steps in zip(*(path["steps"] for path in paths)):
+                if any(step != steps[0] for step in steps[1:]):
+                    break
+                prefix.append(steps[0])
+            body = (
+                '<p><strong>Shared steps:</strong></p>' + steps_list(prefix)
+                if prefix else ""
+            )
+            for path in paths:
+                suffix = path["steps"][len(prefix):]
+                body += (
+                    '<details class="execution-path"><summary>' + _e(path["name"]) + '</summary>'
+                    + (steps_list(suffix, len(prefix) + 1) if suffix
+                       else '<p>Path ends at the shared steps.</p>')
+                    + '</details>'
+                )
+        cards.append(
+            '<article class="card"><h3>' + _e(group[0]["name"]) + '</h3>'
+            + entry_notice + body + '</article>'
+        )
+    return "".join(cards) or '<p class="empty">No resolved call paths from detected entry points were found.</p>'
+
+
 def _list(values: list[str], empty: str, *, ordered: bool = False) -> str:
     if not values:
         return f'<p class="empty">{_e(empty)}</p>'
@@ -166,26 +222,77 @@ def _api_parameters(item: dict[str, Any]) -> str:
     ) or "None declared"
 
 
+def _architecture_relationship_rows(
+    edges: list[dict[str, Any]], index: int,
+) -> tuple[str, int]:
+    groups: dict[tuple[str, str], list[str]] = {}
+    for edge in edges:
+        groups.setdefault((edge["source"], edge["label"]), []).append(edge["target"])
+
+    rows = []
+    y = 10
+    for (source, label), targets in groups.items():
+        panels: list[list[str]] = []
+        panel: list[str] = []
+        for target in targets:
+            target_lines = textwrap.wrap(target, width=14, break_on_hyphens=False) or [""]
+            if panel and len(panel) + len(target_lines) > 12:
+                panels.append(panel)
+                panel = []
+            panel.extend(target_lines)
+        if panel:
+            panels.append(panel)
+        source_lines = textwrap.wrap(source, width=14, break_on_hyphens=False) or [""]
+        label_lines = textwrap.wrap(label, width=12, break_on_hyphens=False) or [""]
+        for panel in panels:
+            height = max(62, max(len(source_lines), len(panel)) * 19 + 20,
+                         2 * (len(label_lines) * 19 + 5))
+
+            def text_block(text_lines: list[str], x: int, first_y: int, css_class: str) -> str:
+                return f'<text class="{css_class}" x="{x}" y="{first_y}">' + "".join(
+                    f'<tspan x="{x}" dy="{0 if line_index == 0 else 19}">{_e(line)}</tspan>'
+                    for line_index, line in enumerate(text_lines)
+                ) + '</text>'
+
+            middle = y + height // 2
+            rows.append(
+                f'<g class="architecture-relationship-row">'
+                f'<rect x="10" y="{y}" width="240" height="{height}" rx="8"/>'
+                f'<rect x="470" y="{y}" width="240" height="{height}" rx="8"/>'
+                + text_block(source_lines, 130, y + (height - len(source_lines) * 19) // 2 + 15, "architecture-source")
+                + text_block(panel, 590, y + (height - len(panel) * 19) // 2 + 15, "architecture-targets")
+                + text_block(label_lines, 357, middle - 9 - (len(label_lines) - 1) * 19, "architecture-label")
+                + f'<path d="M250 {middle} H465" marker-end="url(#arrow-{index})"/></g>'
+            )
+            y += height + 28
+    return "".join(rows), y + 10
+
+
 def _diagram(
     visualization: dict[str, Any], index: int,
     component_details: dict[str, dict[str, Any]] | None = None,
+    *, group_relationships: bool = False,
 ) -> str:
     edges = visualization["edges"]
     if not edges:
         return f'<article class="card"><h3>{_e(visualization["title"])}</h3><p class="empty">No relationships were inferred.</p></article>'
-    height = len(edges) * 90 + 20
-    rows = []
-    for row, edge in enumerate(edges):
-        y = 10 + row * 90
-        # SVG text uses native text wrapping via foreignObject so long names remain readable.
-        rows.append(
-            f'<rect x="10" y="{y}" width="240" height="62" rx="8"/>'
-            f'<rect x="470" y="{y}" width="240" height="62" rx="8"/>'
-            f'<foreignObject x="18" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["source"])}</div></foreignObject>'
-            f'<foreignObject x="478" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["target"])}</div></foreignObject>'
-            f'<path d="M250 {y + 31} H465" marker-end="url(#arrow-{index})"/>'
-            f'<foreignObject x="260" y="{y + 1}" width="195" height="26"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["label"])}</div></foreignObject>'
-        )
+    if group_relationships:
+        diagram_rows, height = _architecture_relationship_rows(edges, index)
+    else:
+        height = len(edges) * 90 + 20
+        rows = []
+        for row, edge in enumerate(edges):
+            y = 10 + row * 90
+            # SVG text uses native text wrapping via foreignObject so long names remain readable.
+            rows.append(
+                f'<rect x="10" y="{y}" width="240" height="62" rx="8"/>'
+                f'<rect x="470" y="{y}" width="240" height="62" rx="8"/>'
+                f'<foreignObject x="18" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["source"])}</div></foreignObject>'
+                f'<foreignObject x="478" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["target"])}</div></foreignObject>'
+                f'<path d="M250 {y + 31} H465" marker-end="url(#arrow-{index})"/>'
+                f'<foreignObject x="260" y="{y + 1}" width="195" height="26"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["label"])}</div></foreignObject>'
+            )
+        diagram_rows = "".join(rows)
     omitted = visualization["omitted"]
     note = f'{omitted} additional associations are omitted from this visualization.' if omitted else ""
     names = list(dict.fromkeys(
@@ -213,9 +320,19 @@ def _diagram(
         + ('<p>Relationship evidence:</p><ul>' + "".join(evidence_rows) + '</ul>' if evidence_rows else "")
         + '</details>'
     ) if descriptions or evidence_rows else ""
+    grouping_note = (
+        '<p class="notice">Each arrow shows one relationship type and its destinations.</p>'
+        if group_relationships else ""
+    )
+    diagram_label = visualization["title"]
+    if group_relationships:
+        diagram_label += ". " + "; ".join(
+            f'{edge["source"]} {edge["label"]} {edge["target"]}' for edge in edges
+        )
     return (
         f'<article class="card diagram-card"><h3>{_e(visualization["title"])}</h3>'
         f'<p>Inferred relationships, not observed runtime calls. {_e(note)}</p>'
+        f'{grouping_note}'
         '<div class="diagram-controls"><button type="button" data-action="in">Zoom in</button>'
         '<button type="button" data-action="out">Zoom out</button>'
         '<button type="button" data-action="reset">Reset</button>'
@@ -224,12 +341,13 @@ def _diagram(
         '<p class="diagram-status" role="status" aria-live="polite">Drag to pan.</p>'
         '<div class="diagram-viewport" tabindex="0" aria-label="Diagram; drag to pan">'
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 {height}" '
-        f'width="720" height="{height}" role="img" aria-label="{_e(visualization["title"])}">'
+        f'width="720" height="{height}" role="img" aria-label="{_e(diagram_label)}">'
         f'<defs><marker id="arrow-{index}" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">'
         '<path d="M0 0 L8 4 L0 8 Z" fill="#466a8b" stroke="none"/></marker></defs>'
         '<style>rect{fill:#eff6fc;stroke:#9bbbd4} path{fill:none;stroke:#466a8b;stroke-width:2} marker path{fill:#466a8b;stroke:none} '
-        'foreignObject div{font:14px/1.2 sans-serif;color:#173b59;text-align:center;overflow-wrap:anywhere}</style>'
-        + "".join(rows) + '</svg></div>' + legend + '</article>'
+        'foreignObject div{font:14px/1.2 sans-serif;color:#173b59;text-align:center;overflow-wrap:anywhere} '
+        'text{font:14px sans-serif;fill:#173b59;text-anchor:middle}</style>'
+        + diagram_rows + '</svg></div>' + legend + '</article>'
     )
 
 
@@ -455,9 +573,16 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         f'<p><strong>Modules:</strong> {_e(", ".join(item["modules"][:5]) or "Not inferred")}</p></article>'
         for item in hub["workflows"]
     ) or '<p class="empty">No actionable business workflows were inferred.</p>'
-    artifacts = "".join(
-        f'<li><a href="{quote(name, safe="")}">{_e(name)}</a></li>'
+    descriptions = hub.get("artifact_descriptions", {})
+    artifact_rows = "".join(
+        '<div class="artifact-row">'
+        f'<dt><a href="{quote(name, safe="")}">{_e(name)}</a></dt>'
+        f'<dd>{_e(descriptions.get(name) or "Description unavailable.")}</dd></div>'
         for name in hub["artifacts"]
+    )
+    artifacts = (
+        f'<dl class="artifact-list">{artifact_rows}</dl>'
+        if artifact_rows else '<p class="empty">No artifacts are available.</p>'
     )
     technical = "repository_archetype" in hub and hub["repository_archetype"]["archetype"] != RepositoryArchetype.BUSINESS_APPLICATION.value
     classification = hub.get("repository_archetype")
@@ -610,15 +735,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         for item in architecture.get("architectural_hotspots", [])
         if item.get("kind") == "symbol"
     ) or '<p class="empty">No high-connectivity or high-reachability symbols were identified.</p>'
-    resolved_flow_cards = "".join(
-        f'<article class="card"><h3>{_e(item["name"])}</h3><p>{_e(item["narrative"])}</p>'
-        + '<ol>' + "".join(
-            f'<li><strong>{_e(step["symbol"])}</strong> — {_e(step["role"])} '
-            f'(<code>{_e(step["file"])}</code>)</li>'
-            for step in item["steps"]
-        ) + '</ol></article>'
-        for item in architecture.get("resolved_execution_flows", [])[:12]
-    ) or '<p class="empty">No resolved call paths from detected entry points were found.</p>'
+    resolved_flow_cards = _execution_flow_cards(
+        architecture.get("resolved_execution_flows", [])[:12]
+    )
     architectural_flow_cards = "".join(
         f'<article class="card"><h3>{_e(item["title"])}</h3>'
         f'<p>{_e(item["purpose"])}</p>'
@@ -747,18 +866,19 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         f'<div class="grid">{hotspot_cards}</div></div>'
         '<div class="block" id="arch-execution-flows"><h2>Main Execution Flows</h2>'
         f'<p class="notice">Resolved static call paths; not runtime traces or guaranteed business order.{_e(execution_flow_notice)}</p>'
-        f'<div class="grid">{resolved_flow_cards}</div></div>'
+        '<p class="notice">Paths from the same entry point share their common starting steps; expand each path to see where it continues.</p>'
+        f'<div class="stack">{resolved_flow_cards}</div></div>'
         f'<div class="block" id="arch-dependencies"><h2>Dependency Overview</h2><article class="card">{dependency_text}</article></div>'
         f'<div class="block" id="arch-learning-path"><h2>Suggested Learning Path</h2><article class="card">{architecture_learning}</article></div>'
     )
     layers_section = f'<div class="block" id="arch-layers"><h2>Architectural Layers</h2><div class="grid">{layers}</div></div>' if architecture["layers"] else ""
     components_section = f'<div class="block" id="arch-components"><h2>Major Components</h2><div class="grid">{components}</div></div>' if architecture["components"] else ""
     relationship_cards = []
-    for key, group in hub.get("symbol_relationships", {}).items():
+    for group_index, (key, group) in enumerate(hub.get("symbol_relationships", {}).items()):
         if not group["count"]:
             continue
         rows = []
-        for item in group["items"]:
+        for item_index, item in enumerate(group["items"]):
             evidence = item["evidence"][0] if item["evidence"] else None
             location = (
                 f'{evidence["path"]}:{evidence["line"]} ({evidence["detector"]}): {evidence["extract"]}'
@@ -766,17 +886,24 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             )
             status = "observed syntax" if item["direct_observation"] else "inferred"
             rows.append(
-                f'<li>{_e(item["source_name"])} → {_e(item["target_name"])} '
+                f'<li data-relationship-index="{item_index}">{_e(item["source_name"])} → {_e(item["target_name"])} '
                 f'({_e(status)}, confidence {_e(item["confidence"])}). {_e(location)}</li>'
             )
+        list_id = f"symbol-relationships-{group_index}"
+        button = (
+            f'<button type="button" class="relationship-disclosure" hidden '
+            f'aria-expanded="false" aria-controls="{list_id}">'
+            f'Show {len(rows) - 5} more</button>'
+            if len(rows) > 5 else ""
+        )
         relationship_cards.append(
             f'<article class="card"><h3>{_e(key.title())} ({group["count"]})</h3>'
-            + "<ul>" + "".join(rows) + "</ul></article>"
+            + f'<ul id="{list_id}">' + "".join(rows) + f"</ul>{button}</article>"
         )
     symbol_relationships_section = (
         '<div class="block" id="arch-symbol-relationships"><h2>Symbol Relationship Evidence</h2>'
         '<p class="notice">Static observations and inferred associations, not runtime activation or test coverage. '
-        'Unresolved names remain unresolved. Up to five examples per type are shown.</p>'
+        'Unresolved names remain unresolved. Five examples per type are shown initially; expand to see more.</p>'
         '<div class="grid">' + "".join(relationship_cards) + '</div></div>'
     ) if relationship_cards else ""
     framework_cards = []
@@ -879,7 +1006,10 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         + "".join(f'<a href="#{anchor}">{_e(label)}</a>' for anchor, label in architecture_topics)
         + '</div>'
     )
-    diagrams = [_diagram(item, index, component_details) for index, item in enumerate(hub["visualizations"]) if item["edges"]]
+    diagrams = [
+        _diagram(item, index, component_details, group_relationships=index == 0)
+        for index, item in enumerate(hub["visualizations"]) if item["edges"]
+    ]
     visual_nav = '<a href="#visualizations">Visualizations</a>' if diagrams else ""
     visual_section = '<section id="visualizations"><h2>Visualizations</h2><p class="notice">Offline SVG maps generated from structured findings. Associations are inferred.</p><div class="stack">' + "".join(diagrams) + '</div></section>' if diagrams else ""
     template = Template((Path(__file__).parent / "knowledge_hub_template.html").read_text(encoding="utf-8"))

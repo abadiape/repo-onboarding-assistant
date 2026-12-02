@@ -579,6 +579,9 @@ Open `knowledge_hub.html` from the output directory. It embeds the content of
 connection. Its SVG visualizations support zoom, drag-to-pan, fullscreen, and
 export. They summarize inferred architecture relationships, conceptual flow,
 and workflow/domain associations rather than executing Mermaid.
+The architecture relationships diagram shows an arrow per source and
+relationship type, grouping its destinations in the right-hand box. Large
+listings continue in additional boxes.
 The Repository Guide combines the purpose and expandable analysis details.
 The opening views also present capabilities, workflows, and a task-oriented learning path
 with starting advice, reasons for reading each file, and areas to
@@ -589,6 +592,12 @@ concepts first, alongside workflow summaries, stages, contributing capabilities,
 distinct important findings, and links to supporting architecture evidence.
 Suggestions are inferred from static repository data; missing information is
 left unidentified, and maintainers can help validate the guidance.
+Artifact Explorer pairs each generated file with a brief description from its
+artifact registration; unknown artifacts are identified without guessing their purpose.
+Architecture & Evidence groups execution paths by entry point, shows their shared
+starting steps once, and lets readers expand the paths where they diverge.
+Symbol relationship evidence initially shows five examples per type and can be
+expanded to reveal the remaining entries.
 The Knowledge Hub groups framework and convention relationships by normalized
 type, initially shows up to five examples per type, and allows additional
 relationships to be expanded in place with their source evidence and resolution

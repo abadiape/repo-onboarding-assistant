@@ -442,12 +442,14 @@ def run_onboarding(
     (out / "repository_overview.md").write_text(
         render_repository_overview(experience), encoding="utf-8",
     )
+    registry = register_artifacts(out, diagram_paths)
+    hub["artifact_descriptions"] = {
+        artifact.name: artifact.description for artifact in registry.list_artifacts()
+    }
     knowledge_hub_path.write_text(
         json.dumps(hub, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     knowledge_hub_html_path.write_text(render_knowledge_hub_html(hub), encoding="utf-8")
-
-    registry = register_artifacts(out, diagram_paths)
 
     result = SkillResult(
         summary="Repository onboarding analysis completed",
