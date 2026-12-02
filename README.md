@@ -5,8 +5,7 @@
 Repository Onboarding Assistant is a repository intelligence and onboarding
 platform. It builds reusable repository knowledge from a local source tree,
 then turns that knowledge into architecture, domain, business, and onboarding
-guidance. Its models and evidence also provide a foundation for future
-repository analysis capabilities.
+guidance.
 
 The analysis moves from inventory discovery through architecture and domain
 discovery, business insights, and narrative generation to a navigable
@@ -627,7 +626,7 @@ whether it is used or deployed. Local path-item references within a document
 are followed; unresolved, cyclic, conflicting, and external path references
 are reported. External references are not fetched. Discovery is limited to
 JSON and YAML files, with a 10 MB limit per candidate specification; malformed
-or oversized candidates are reported. The inventory does not yet extract
+or oversized candidates are reported. The inventory does not extract
 specification parameters, schemas, callbacks, webhooks, or outbound calls.
 
 For Magento, the inventory reads project-owned `webapi.xml` routes, preserving
@@ -645,16 +644,17 @@ activation, request/response schemas, and endpoint criticality are not
 determined. Confirm effective routes and checkout dependencies with maintainers
 or the running deployment.
 
-## Current Limitations
+## Scope and Limitations
 
-- **Evidence is bounded and lexical.** The architecture analyzer does not
-  build a general call graph or resolve arbitrary calls. It uses best-effort lexical checks for
-  imports/re-exports, type and class references, registrations,
-  documentation, and configuration, combined with framework and layout
-  conventions. Import edges require a unique match to a model-listed local
-  source file; unresolved imports are omitted. Configuration registration
-  discovery recognizes provider/binding/registration sections in YAML, not
-  full dependency-injection resolution.
+- **Static analysis is bounded.** Python call-graph discovery resolves selected
+  local call patterns; it does not resolve arbitrary calls or model runtime
+  dispatch. Architecture inference also uses best-effort lexical checks for
+  imports/re-exports, type and class references, registrations, documentation,
+  and configuration, combined with framework and layout conventions. Import
+  edges require a unique match to a model-listed local source file; unresolved
+  imports are omitted. Configuration registration discovery recognizes
+  provider/binding/registration sections in YAML, not full dependency-injection
+  resolution.
 - **Python AST and resolver support is intentionally narrow.** Python parsing is
   standard-library only. Framework resolvers recognize only the declarations
   documented above and require import or declaration evidence. They do not
@@ -697,42 +697,6 @@ or the running deployment.
 
 Repository inspection is read-only and does not execute arbitrary project code.
 Generating artifacts writes to the selected output directory.
-
-## AST Analysis Roadmap
-
-Milestones 6A and 6B provide Python AST inventory and static relationship
-resolution. Milestone 6C adds bounded framework and convention resolution.
-Milestone 6D.1 adds lexical direct-call discovery, not execution order,
-reachability, or runtime traces.
-
-## Future Enhancements
-
-### AST Language Adapters
-
-Extend the existing Python AST adapter with PHP, JavaScript, and TypeScript
-adapters, with comparable entities, provenance, and documented
-language-specific limitations.
-
-### Relationship Resolution
-
-Milestone 6D may explore bounded call-graph evidence, and later work may
-incrementally improve dependency-injection and configuration linkage while
-preserving ambiguity rather than claiming a complete graph. Add evidence-based
-discovery of outbound API calls and additional API declaration sources as
-language adapters mature.
-
-### Additional Repository Intelligence
-
-Build consumers of shared facts for architecture exploration, security review
-support, documentation generation, and modernization guidance. Each consumer
-needs its own rules and evidence requirements: dependency and configuration
-facts alone are not a security verdict, for example.
-
-### Advanced Knowledge Hub Features
-
-Expand dashboard and hub exploration as richer symbol and relationship
-evidence becomes available, including navigation and drill-down into those
-facts and their provenance.
 
 ## Project Layout
 

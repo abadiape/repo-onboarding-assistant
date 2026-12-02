@@ -146,7 +146,14 @@ def technical_plan(
         order = ["Core Concepts", "Execution Model", "Artifact System", "Capabilities", "Extension Points", "Skills"]
         topics = sorted(topics, key=lambda topic: order.index(topic.title) if topic.title in order else len(order))
     plan = [
-        {"title": topic.title, "detail": "Review " + ", ".join(f"`{path}`" for path in topic.evidence) + "; confirm its role with a maintainer."}
+        {
+            "title": topic.title,
+            "detail": (
+                "Start with " + ", ".join(f"`{path}`" for path in topic.evidence)
+                + ". Trace one small example through this area, note how it supports "
+                "the repository's purpose, and ask a maintainer to confirm your understanding."
+            ),
+        }
         for topic in topics[:5]
     ]
     fallback = [

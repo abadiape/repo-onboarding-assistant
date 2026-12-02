@@ -44,6 +44,27 @@ def test_dashboard_renders_mermaid_and_preserves_escaped_source():
     assert "No learning path steps available." in dashboard
 
 
+def test_dashboard_formats_overview_learning_path_and_summary_evidence():
+    insights = OnboardingInsights(
+        summary="Explore `repo-name`.",
+        learning_path=[{
+            "step": "1", "title": "Inspect the entry point",
+            "detail": "Read `src/main.py` before tracing a call.",
+        }],
+    )
+    dashboard = render_dashboard_html(
+        RepositoryModel(repository_name="example"),
+        insights,
+        "## Main Components\n\n- **Worker** — Processes jobs. Evidence: `src/worker.py:1`.",
+        {},
+    )
+
+    assert "<p class=\"overview\">Explore <code>repo-name</code>.</p>" in dashboard
+    assert "Read <code>src/main.py</code> before tracing a call." in dashboard
+    assert '<details class="summary-evidence"><summary>Supporting evidence</summary>' in dashboard
+    assert "<code>src/worker.py:1</code>" in dashboard
+
+
 def test_dashboard_shows_magento_association_fallback():
     architecture = ArchitectureModel(
         system_name="shop", system_type="application", description="", frameworks=["Magento"],
@@ -73,3 +94,43 @@ def test_dashboard_qualifies_framework_evidence_scope():
     dashboard = render_dashboard_html(model, OnboardingInsights(summary=""), "", {})
     assert "Evidence scope: Test fixtures only" in dashboard
     assert "tests/fixtures/app.py:1" in dashboard
+
+
+def test_dashboard_framework_relationships_use_readable_labels_and_keep_details():
+    model = RepositoryModel(
+        repository_name="example",
+        relationships=[
+            Relationship(
+                "source", "target", "DECLARES_ROUTE", 0.9, True,
+                [Evidence("tests/fixtures/app.py", 4, 2, "@app.get('/items')", "fastapi_resolver")],
+                {
+                    "framework": "fastapi",
+                    "route": "/items",
+                    "http_methods": ["GET"],
+                    "resolver_id": "fastapi_resolver",
+                    "resolution_status": "resolved",
+                },
+            ),
+        ],
+        framework_resolution={
+            "frameworks": {
+                "fastapi": {
+                    "relationship_count": 1,
+                    "detection_signals": ["imports"],
+                    "unresolved_count": 0,
+                    "ambiguous_count": 0,
+                    "partial_count": 0,
+                },
+            },
+        },
+    )
+
+    dashboard = render_dashboard_html(model, OnboardingInsights(summary=""), "", {})
+
+    assert "<strong>FastAPI</strong>" in dashboard
+    assert "Route declaration" in dashboard
+    assert "<code>GET /items</code>" in dashboard
+    assert "Source, resolution, and declaration details" in dashboard
+    assert "source</code>" in dashboard and "target</code>" in dashboard
+    assert "tests/fixtures/app.py:4" in dashboard
+    assert "confidence 90% (heuristic)" in dashboard

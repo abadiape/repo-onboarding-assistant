@@ -17,6 +17,7 @@
   section[hidden] { display:none; }
   h2 { margin:.2rem 0 .7rem; font-size:1.35rem; } h3 { margin:.1rem 0 .5rem; font-size:1rem; }
   p { margin:.35rem 0 .65rem; } ul,ol { margin:.4rem 0; padding-left:1.3rem; }
+  code { background:#edf3f6; border-radius:.2rem; padding:.08rem .25rem; }
   .notice,.empty { color:var(--muted); } .notice { font-size:.9rem; margin:.2rem 0 .8rem; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:.8rem; }
   .card { background:var(--paper); border:1px solid var(--line); border-radius:.7rem; padding:1rem; min-width:0; overflow-wrap:anywhere; }
@@ -29,10 +30,28 @@
   details summary span { color:var(--muted); font-size:.85rem; font-weight:400; }
   details summary .api-path { color:var(--accent); font-size:inherit; font-weight:700; }
   .api-methods { margin-top:.8rem; }
+  .week-plan { max-width:68rem; }
+  .day { display:grid; grid-template-columns:5rem minmax(0,1fr); gap:1rem; border-left:.25rem solid #b6d5e0; }
   .day span { color:var(--accent); font-weight:750; font-size:.85rem; text-transform:uppercase; }
+  .day p { max-width:75ch; }
+  .section-jump { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; margin:.8rem 0 1.2rem; }
+  .section-jump a { background:white; border:1px solid var(--line); border-radius:1rem; color:var(--accent); padding:.25rem .65rem; text-decoration:none; }
+  .section-jump a:hover { background:#dff0f4; }
+  .framework-list { max-width:76rem; }
+  .framework-card > summary { display:flex; flex-wrap:wrap; align-items:baseline; gap:.35rem .7rem; }
+  .framework-card > summary strong { color:var(--ink); font-size:1.05rem; }
+  .framework-content { margin-top:.8rem; }
+  .relationship-analysis,.relationship-scope { margin:.7rem 0; }
+  .relationship-type-group { border-top:1px solid var(--line); padding:.5rem 0; }
+  .relationship-type-group > summary { margin:.2rem 0; }
+  .relationship-type-group ul { padding-left:1.1rem; }
+  .relationship-item { padding:.35rem 0; }
+  .relationship-item > summary { line-height:1.4; }
+  .relationship-status { color:var(--muted); font-size:.9rem; }
+  .relationship-evidence { background:#f6fafb; border-radius:.4rem; margin:.4rem 0; padding:.1rem .75rem; }
+  .analysis-warnings { border-left:.2rem solid #d5a34b; margin:.7rem 0; padding:.1rem .8rem; }
   button { font:inherit; border:1px solid #aac3d0; background:white; color:var(--accent); border-radius:.35rem; padding:.35rem .65rem; cursor:pointer; }
   button:hover, button:focus-visible, a:focus-visible { outline:2px solid #237ba3; outline-offset:2px; }
-  .relationship-type-group h4 { margin:.8rem 0 .25rem; }
   .relationship-disclosure { margin:.1rem 0 .5rem; }
   .diagram-controls { display:flex; flex-wrap:wrap; gap:.4rem; }
   .diagram-status { font-size:.85rem; color:var(--muted); }
@@ -41,7 +60,7 @@
   .diagram-card:fullscreen { overflow:auto; background:white; padding:1.5rem; }
   .diagram-card:fullscreen .diagram-viewport { height:calc(100vh - 180px); }
   @media(max-width:850px) { .overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-  @media(max-width:500px) { .overview-grid { grid-template-columns:1fr; } }
+  @media(max-width:500px) { .overview-grid { grid-template-columns:1fr; } .day { grid-template-columns:1fr; gap:.3rem; } }
 </style>
 </head>
 <body>
@@ -66,7 +85,9 @@
   $workflows_section
   $business_section
   <section id="architecture">
-    <h2>Architecture View</h2><div class="card"><h3>Architecture overview</h3><p>$architecture_description</p><p><strong>Technologies:</strong> $technologies</p></div>
+    <h2>Architecture &amp; Evidence</h2>
+    $architecture_guide
+    <div class="card" id="arch-overview"><h3>Architecture overview</h3><p>$architecture_description</p><p><strong>Technologies:</strong> $technologies</p></div>
     $architecture_observations
     $architectural_insights_section
     $symbol_relationships_section
@@ -77,7 +98,12 @@
   $framework_section
   $modules_section
   $api_section
-  <section id="week"><h2>First Week Onboarding</h2><p class="notice">Use this plan as a starting point and validate it with your team.</p><div class="grid">$week</div></section>
+  <section id="week">
+    <h2>Your First Week</h2>
+    <p class="notice">Build understanding one step at a time. Treat these days as a suggested sequence, and check assumptions with your team as you go.</p>
+    <div class="stack week-plan">$week</div>
+    <p class="notice">For specific files to read and what you should learn from them, see the <a href="#learning-path">Learning Path</a>.</p>
+  </section>
   $visual_section
   <section id="artifacts"><h2>Artifact Explorer</h2><p>Open the individual generated artifacts for additional detail.</p><div class="card"><ul>$artifacts</ul></div></section>
 </main>
