@@ -579,9 +579,14 @@ Open `knowledge_hub.html` from the output directory. It embeds the content of
 connection. Its SVG visualizations support zoom, drag-to-pan, fullscreen, and
 export. They summarize inferred architecture relationships, conceptual flow,
 and workflow/domain associations rather than executing Mermaid.
+The hub uses Inter and JetBrains Mono when installed, with system font fallbacks
+to remain offline. Confidence badges are green at a displayed 80% or above and amber below;
+these colors are visual cues for heuristic values, not probabilities or rankings.
 The architecture relationships diagram shows an arrow per source and
 relationship type, grouping its destinations in the right-hand box. Large
-listings continue in additional boxes.
+listings continue in additional boxes. Across the diagrams, bold dark source
+names, blue destination names, and violet relationship labels distinguish the
+two ends from the action above each arrow.
 The Repository Guide combines the purpose and expandable analysis details.
 The opening views also present capabilities, workflows, and a task-oriented learning path
 with starting advice, reasons for reading each file, and areas to

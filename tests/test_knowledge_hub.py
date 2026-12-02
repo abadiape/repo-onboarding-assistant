@@ -218,6 +218,25 @@ def test_architecture_diagram_splits_large_groups_without_dropping_destinations(
     assert "4 additional associations are omitted" in html
 
 
+@pytest.mark.parametrize("group_relationships", [False, True])
+def test_diagram_distinguishes_sources_destinations_and_labels(group_relationships):
+    visualization = {
+        "title": "Relationships",
+        "edges": [{"source": "Source", "target": "Destination", "label": "uses"}],
+        "omitted": 0,
+    }
+    html = _diagram(visualization, 0, group_relationships=group_relationships)
+    svg = ElementTree.fromstring(html[html.index("<svg "):html.index("</svg>") + 6])
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    style = svg.find("svg:style", ns).text
+    classes = ("architecture-source", "architecture-targets", "architecture-label") if group_relationships else (
+        "diagram-source", "diagram-target", "diagram-label",
+    )
+    for css_class in classes:
+        assert svg.find(f'.//*[@class="{css_class}"]', ns) is not None
+        assert f".{css_class}" in style
+
+
 def test_architectural_flow_cards_escape_symbols_and_show_empty_activities():
     hub = _framework_hub({})
     hub["architecture"]["architectural_flows"] = [{
@@ -396,6 +415,28 @@ def test_findings_render_in_order_and_escape_evidence():
     assert "&lt;Capability&gt;" in html and "75%" in html
     assert html.index("<h2>Architectural Findings</h2>") < html.index("<h2>Architectural Capabilities</h2>")
     assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Flows</h2>")
+
+
+def test_architecture_confidence_badges_show_values_and_thresholds():
+    hub = _framework_hub({})
+    hub["architecture"]["architectural_capabilities"] = [
+        {"name": "High", "description": "High confidence.", "confidence": 0.8},
+        {"name": "Rounded", "description": "Rounded confidence.", "confidence": 0.799},
+        {"name": "Lower", "description": "Lower confidence.", "confidence": 0.794},
+    ]
+    hub["architecture"]["domain_workflows"] = [
+        {"name": "Workflow", "description": "Description.", "confidence": 0.93},
+    ]
+    hub["architecture"]["architectural_findings"] = [
+        {"title": "Finding", "description": "Description.", "confidence": 0.56},
+    ]
+
+    html = render_knowledge_hub_html(hub)
+    assert html.count('<span class="badge badge-high">Confidence: 80%</span>') == 2
+    assert '<span class="badge">Confidence: 79%</span>' in html
+    assert '<span class="badge badge-high">Confidence: 93%</span>' in html
+    assert '<span class="badge">Confidence: 56%</span>' in html
+    assert "Confidence is a heuristic, not a probability or ranking." in html
 
 
 def test_workflows_combine_findings_without_repeating_matching_descriptions():

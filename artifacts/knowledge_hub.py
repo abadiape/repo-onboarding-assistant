@@ -33,6 +33,12 @@ def _e(value: object) -> str:
     return escape(str(value), quote=True)
 
 
+def _confidence_badge(confidence: float) -> str:
+    percentage = format(confidence, ".0%")
+    level = " badge-high" if int(percentage[:-1]) >= 80 else ""
+    return f'<span class="badge{level}">Confidence: {_e(percentage)}</span>'
+
+
 def _inline_code(value: str) -> str:
     parts = re.split(r"(`[^`]+`)", value)
     return "".join(
@@ -287,10 +293,10 @@ def _diagram(
             rows.append(
                 f'<rect x="10" y="{y}" width="240" height="62" rx="8"/>'
                 f'<rect x="470" y="{y}" width="240" height="62" rx="8"/>'
-                f'<foreignObject x="18" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["source"])}</div></foreignObject>'
-                f'<foreignObject x="478" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["target"])}</div></foreignObject>'
+                f'<foreignObject class="diagram-source" x="18" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["source"])}</div></foreignObject>'
+                f'<foreignObject class="diagram-target" x="478" y="{y + 6}" width="224" height="50"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["target"])}</div></foreignObject>'
                 f'<path d="M250 {y + 31} H465" marker-end="url(#arrow-{index})"/>'
-                f'<foreignObject x="260" y="{y + 1}" width="195" height="26"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["label"])}</div></foreignObject>'
+                f'<foreignObject class="diagram-label" x="260" y="{y + 1}" width="195" height="26"><div xmlns="http://www.w3.org/1999/xhtml">{_e(edge["label"])}</div></foreignObject>'
             )
         diagram_rows = "".join(rows)
     omitted = visualization["omitted"]
@@ -346,7 +352,12 @@ def _diagram(
         '<path d="M0 0 L8 4 L0 8 Z" fill="#466a8b" stroke="none"/></marker></defs>'
         '<style>rect{fill:#eff6fc;stroke:#9bbbd4} path{fill:none;stroke:#466a8b;stroke-width:2} marker path{fill:#466a8b;stroke:none} '
         'foreignObject div{font:14px/1.2 sans-serif;color:#173b59;text-align:center;overflow-wrap:anywhere} '
-        'text{font:14px sans-serif;fill:#173b59;text-anchor:middle}</style>'
+        'text{font:14px sans-serif;fill:#173b59;text-anchor:middle} '
+        '.architecture-source{fill:#0f2a44;font-weight:700} '
+        '.diagram-source div{color:#0f2a44;font-weight:700} '
+        '.architecture-targets{fill:#145d82} .diagram-target div{color:#145d82} '
+        '.architecture-label{fill:#5b21b6;font-size:13px;font-weight:700} '
+        '.diagram-label div{color:#5b21b6;font-size:13px;font-weight:700}</style>'
         + diagram_rows + '</svg></div>' + legend + '</article>'
     )
 
@@ -750,7 +761,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     capability_cards = "".join(
         f'<article class="card"><h3>{_e(item["name"])}</h3>'
         f'<p>{_e(item["description"])}</p>'
-        f'<p><strong>Confidence:</strong> {_e(format(item["confidence"], ".0%"))}</p>'
+        f'<p>{_confidence_badge(item["confidence"])}</p>'
         + (
             '<p><strong>Evidence sources:</strong> '
             + _e(", ".join(
@@ -788,14 +799,14 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             + _e(_evidence_summary(item["evidence"], "source")) + '</p>'
             if item.get("evidence") else ""
         )
-        + f'<p><strong>Confidence:</strong> {_e(format(item["confidence"], ".0%"))}</p>'
+        + f'<p>{_confidence_badge(item["confidence"])}</p>'
         + '</article>'
         for item in architecture.get("domain_workflows", [])
     ) or '<p class="empty">No domain workflows were inferred from multiple capabilities and evidence sources.</p>'
     finding_cards = "".join(
         f'<article class="card"><h3>{_e(item["title"])}</h3>'
         f'<p>{_e(item["description"])}</p>'
-        f'<p><strong>Confidence:</strong> {_e(format(item["confidence"], ".0%"))}</p>'
+        f'<p>{_confidence_badge(item["confidence"])}</p>'
         '<p><strong>Supporting evidence:</strong> '
         + _e(_evidence_summary(item.get("evidence_sources", []), "name")) + '</p>'
         '<p><strong>Related capabilities:</strong> '
