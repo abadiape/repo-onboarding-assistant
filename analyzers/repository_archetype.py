@@ -39,6 +39,23 @@ def _sources(model: RepositoryModel) -> list[tuple[str, str]]:
     return sources
 
 
+def _readme_evidence(text: str, match: re.Match[str]) -> str:
+    start, end = 0, len(text)
+    for boundary in re.finditer(r"(?<=[.!?])\s+", text):
+        if boundary.end() <= match.start():
+            start = boundary.end()
+        elif boundary.start() >= match.end():
+            end = boundary.start()
+            break
+    if end - start > 500:
+        start, end = match.start(), match.end()
+        while end < len(text) and (text[end].isalnum() or text[end] == "_"):
+            end += 1
+        excerpt = text[start:end].strip()
+        return ("... " if start else "") + excerpt + (" ..." if end < len(text) else "")
+    return text[start:end].strip()
+
+
 def analyze_repository_archetype(model: RepositoryModel) -> ArchetypeResult:
     """Return bounded heuristic scores, not calibrated probabilities."""
     scores: dict[A, float] = {}
@@ -68,7 +85,8 @@ def analyze_repository_archetype(model: RepositoryModel) -> ArchetypeResult:
             # Multiple documents often repeat the same description.
             if match and not any(pattern == entry[0] for entry in seen.setdefault(kind, [])):
                 seen[kind].append((pattern, source))
-                add(kind, weight, f"{source}: {match.group(0)[:120].strip()}")
+                excerpt = _readme_evidence(text, match) if source == "README summary" else match.group(0)[:120].strip()
+                add(kind, weight, f"{source}: {excerpt}")
     magento = next(
         (dependency for dependency in model.dependencies
          if dependency.name.casefold().startswith("magento/product-")),

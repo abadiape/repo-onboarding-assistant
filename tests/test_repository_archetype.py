@@ -37,6 +37,49 @@ def test_unknown_and_alternatives():
     assert result.alternatives[0].archetype == RepositoryArchetype.LIBRARY
 
 
+def test_readme_archetype_evidence_includes_complete_matching_sentence(tmp_path):
+    repo = tmp_path / "example"
+    repo.mkdir()
+    (repo / "README.md").write_text(
+        "# Example\n\n"
+        "Repository Onboarding Assistant is a repository intelligence and onboarding\n"
+        "platform. It builds reusable repository knowledge.\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    run_onboarding(repo, out)
+    hub = json.loads((out / "knowledge_hub.json").read_text())
+    sentence = "Repository Onboarding Assistant is a repository intelligence and onboarding platform."
+    assert f"README summary: {sentence}" in hub["repository_archetype"]["evidence"]
+    assert sentence in (out / "knowledge_hub.html").read_text()
+
+
+def test_readme_evidence_preserves_the_sentence_that_actually_matched():
+    model = RepositoryModel(
+        "example",
+        readme_summary="A general introduction. It provides a developer tool for analyzing code.",
+    )
+    result = analyze_repository_archetype(model)
+    assert "README summary: It provides a developer tool for analyzing code." in result.evidence
+    assert "README summary: A general introduction." not in result.evidence
+
+
+@pytest.mark.parametrize(("description", "expected"), [
+    ("a developer tool for developers", "developer tool"),
+    ("repository intelligence and onboarding platform", "onboarding"),
+])
+def test_readme_evidence_does_not_hide_truncation_for_long_sentences(description, expected):
+    model = RepositoryModel(
+        "example",
+        readme_summary="Intro " * 100 + description + " " + "details " * 100,
+    )
+    result = analyze_repository_archetype(model)
+    excerpt = next(item for item in result.evidence if item.startswith("README summary:"))
+    assert expected in excerpt
+    assert excerpt.startswith("README summary: ...")
+    assert excerpt.endswith("...")
+
+
 def test_technical_hub_does_not_infer_commerce_from_incidental_terms(tmp_path):
     repo = tmp_path / "client"
     (repo / "src" / "client").mkdir(parents=True)

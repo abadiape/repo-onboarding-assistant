@@ -20,6 +20,7 @@
   p { margin:.35rem 0 .65rem; } ul,ol { margin:.4rem 0; padding-left:1.3rem; }
   code { background:#edf3f6; border-radius:.2rem; padding:.08rem .25rem; }
   .notice,.empty { color:var(--muted); } .notice { font-size:.9rem; margin:.2rem 0 .8rem; }
+  #architecture > .block > h2 ~ p.notice { font-size:1rem; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:.8rem; }
   .card { background:var(--paper); border:1px solid var(--line); border-radius:.7rem; padding:1rem; min-width:0; overflow-wrap:anywhere; }
   #overview { line-height:1.35; } #overview .card { padding:.7rem; }
@@ -54,6 +55,12 @@
   button { font:inherit; border:1px solid #aac3d0; background:white; color:var(--accent); border-radius:.35rem; padding:.35rem .65rem; cursor:pointer; }
   button:hover, button:focus-visible, a:focus-visible { outline:2px solid #237ba3; outline-offset:2px; }
   .relationship-disclosure { margin:.1rem 0 .5rem; }
+  .execution-path { margin:.4rem 0; }
+  .artifact-list { margin:0; }
+  .artifact-row { display:grid; grid-template-columns:minmax(0,20rem) minmax(0,1fr); gap:.25rem 1rem; padding:.55rem 0; }
+  .artifact-row + .artifact-row { border-top:1px solid var(--line); }
+  .artifact-row dt { font-weight:650; }
+  .artifact-row dd { margin:0; }
   .diagram-controls { display:flex; flex-wrap:wrap; gap:.4rem; }
   .diagram-status { font-size:.85rem; color:var(--muted); }
   .diagram-viewport { background:#f8fbfd; border:1px solid var(--line); border-radius:.4rem; height:400px; overflow:auto; cursor:grab; touch-action:pan-x pan-y; }
@@ -61,7 +68,7 @@
   .diagram-card:fullscreen { overflow:auto; background:white; padding:1.5rem; }
   .diagram-card:fullscreen .diagram-viewport { height:calc(100vh - 180px); }
   @media(max-width:850px) { .overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-  @media(max-width:500px) { .overview-grid { grid-template-columns:1fr; } .day { grid-template-columns:1fr; gap:.3rem; } }
+  @media(max-width:500px) { .overview-grid { grid-template-columns:1fr; } .day { grid-template-columns:1fr; gap:.3rem; } .artifact-row { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -106,7 +113,7 @@
     <p class="notice">For specific files to read and what you should learn from them, see the <a href="#learning-path">Learning Path</a>.</p>
   </section>
   $visual_section
-  <section id="artifacts"><h2>Artifact Explorer</h2><p>Open the individual generated artifacts for additional detail.</p><div class="card"><ul>$artifacts</ul></div></section>
+  <section id="artifacts"><h2>Artifact Explorer</h2><p>Open the individual generated artifacts for additional detail.</p><div class="card">$artifacts</div></section>
 </main>
 <script>
   const sections = [...document.querySelectorAll("main > section")];

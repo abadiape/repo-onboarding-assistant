@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -13,7 +14,7 @@ from analyzers.business_insights import BusinessInsights
 from analyzers.domain_discovery import DomainDiscovery
 from analyzers.narrative_generation import BusinessNarrative, NarrativeWorkflow
 from analyzers.repository_scan import scan_repository
-from artifacts.knowledge_hub import build_knowledge_hub, render_knowledge_hub_html
+from artifacts.knowledge_hub import _diagram, build_knowledge_hub, render_knowledge_hub_html
 from artifacts.knowledge_hub_data import _evidence_scope
 from models.architecture_model import (
     ArchitectureComponent,
@@ -146,6 +147,77 @@ def test_hub_preserves_inferred_edges_and_escapes_untrusted_names():
     assert 'href="#apis"' not in html
 
 
+def test_artifact_explorer_shows_descriptions_and_preserves_safe_links():
+    hub = _framework_hub({})
+    hub["artifacts"] = ["summary.md", "unknown <file>.json"]
+    hub["artifact_descriptions"] = {"summary.md": "Overview of <repository> & setup."}
+
+    section = _section(render_knowledge_hub_html(hub), "artifacts")
+    assert '<dt><a href="summary.md">summary.md</a></dt>' in section
+    assert "<dd>Overview of &lt;repository&gt; &amp; setup.</dd>" in section
+    assert '<a href="unknown%20%3Cfile%3E.json">unknown &lt;file&gt;.json</a>' in section
+    assert "<dd>Description unavailable.</dd>" in section
+
+    hub["artifacts"] = []
+    assert "No artifacts are available." in _section(render_knowledge_hub_html(hub), "artifacts")
+
+
+def test_architecture_diagram_groups_destinations_by_source_and_type():
+    hub = _framework_hub({})
+    edges = [
+        {"source": "Analyzers", "label": "imports", "target": "Artifacts", "evidence": ["src/a.py:1"]},
+        {"source": "Analyzers", "label": "imports", "target": "Domain Layer"},
+        {"source": "Analyzers", "label": "constructs", "target": "Domain Layer"},
+        {"source": "Analyzers", "label": "constructs", "target": "Modules"},
+        {"source": "Analyzers", "label": "constructs", "target": "Registries"},
+        {"source": "Other", "label": "uses", "target": "<Target>"},
+    ]
+    hub["visualizations"][0]["edges"] = edges
+    html = render_knowledge_hub_html(hub)
+    visualization = _section(html, "visualizations")
+    svg = ElementTree.fromstring(visualization[visualization.index("<svg "):visualization.index("</svg>") + 6])
+    assert "Analyzers imports Domain Layer" in svg.get("aria-label")
+    assert "Other uses <Target>" in svg.get("aria-label")
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    rows = svg.findall('.//svg:g[@class="architecture-relationship-row"]', ns)
+    assert len(rows) == 3
+    sources = [row.find('svg:text[@class="architecture-source"]', ns) for row in rows]
+    assert [" ".join(element.itertext()) for element in sources] == ["Analyzers", "Analyzers", "Other"]
+    labels = [row.find('svg:text[@class="architecture-label"]', ns) for row in rows]
+    assert [" ".join(label.itertext()) for label in labels] == ["imports", "constructs", "uses"]
+    for row, label in zip(rows, labels):
+        arrow = row.find("svg:path", ns)
+        arrow_y = int(arrow.get("d").split()[1])
+        assert int(label.get("y")) < arrow_y
+        assert 250 < int(label.get("x")) < 470
+    targets = [" ".join(row.find('svg:text[@class="architecture-targets"]', ns).itertext()) for row in rows]
+    assert targets == ["Artifacts Domain Layer", "Domain Layer Modules Registries", "<Target>"]
+    assert "src/a.py:1" in visualization
+    assert hub["visualizations"][0]["edges"] == edges
+
+
+def test_architecture_diagram_splits_large_groups_without_dropping_destinations():
+    edges = [
+        {"source": "A very long source component name", "label": "imports", "target": f"Module{index:03}"}
+        for index in range(60)
+    ]
+    edges.append({"source": "Other", "label": "uses", "target": "Z" * 100})
+    visualization = {"title": "Architecture relationships", "edges": edges, "omitted": 4}
+    html = _diagram(visualization, 0, group_relationships=True)
+    svg = ElementTree.fromstring(html[html.index("<svg "):html.index("</svg>") + 6])
+    ns = {"svg": "http://www.w3.org/2000/svg"}
+    rows = svg.findall('.//svg:g[@class="architecture-relationship-row"]', ns)
+    assert len(rows) > 2
+    targets = [row.find('svg:text[@class="architecture-targets"]', ns) for row in rows]
+    text = " ".join(" ".join(target.itertext()) for target in targets)
+    assert all(f"Module{index:03}" in text for index in range(60))
+    labels = [" ".join(row.find('svg:text[@class="architecture-label"]', ns).itertext()) for row in rows]
+    assert labels == ["imports"] * (len(rows) - 1) + ["uses"]
+    assert "".join(targets[-1].itertext()) == "Z" * 100
+    assert all(len(span.text or "") <= 14 for target in targets for span in target)
+    assert "4 additional associations are omitted" in html
+
+
 def test_architectural_flow_cards_escape_symbols_and_show_empty_activities():
     hub = _framework_hub({})
     hub["architecture"]["architectural_flows"] = [{
@@ -162,6 +234,114 @@ def test_architectural_flow_cards_escape_symbols_and_show_empty_activities():
     assert "<symbol>" not in html
     assert "None identified" in html
     assert "2 execution paths" in html
+
+
+def test_execution_paths_share_starting_steps_and_keep_distinct_branches():
+    hub = _framework_hub({})
+
+    def step(symbol):
+        return {"symbol_id": symbol, "symbol": symbol, "role": "logic", "file": "app.py"}
+
+    def flow(name, entry_type, symbols, entry_id="main"):
+        return {
+            "name": name, "entry_point": {"symbol_id": entry_id, "type": entry_type},
+            "steps": [step(symbol) for symbol in symbols],
+            "narrative": "Repeated narrative",
+        }
+
+    hub["architecture"]["resolved_execution_flows"] = [
+        flow("Main", "CLI Command", ["main", "shared", "first"]),
+        flow("Main (path 2)", "CLI Command", ["main", "shared", "<second>"]),
+        flow("Main (path 3)", "CLI Command", ["main", "shared"]),
+        flow("Main", "Python Script", ["main", "shared", "first"]),
+        flow("Other", "CLI Command", ["other", "work"], "other"),
+    ]
+
+    html = render_knowledge_hub_html(hub)
+    section = html.split('<div class="block" id="arch-execution-flows">', 1)[1].split(
+        '<div class="block" id="arch-dependencies">', 1,
+    )[0]
+    assert '<div class="stack">' in section
+    assert section.count("<strong>main</strong>") == 1
+    assert section.count("<strong>shared</strong>") == 1
+    assert section.count("<strong>first</strong>") == 1
+    assert "<strong>&lt;second&gt;</strong>" in section
+    assert '<ol start="3">' in section
+    assert "Path ends at the shared steps." in section
+    assert "Entry point: CLI Command, Python Script" in section
+    assert "Repeated narrative" not in section
+    assert "<strong>other</strong>" in section
+
+
+def test_symbol_relationships_keep_all_evidence_and_disclose_only_extra_entries():
+    relationships = [
+        Relationship(
+            source_id=f"source:{index}", target_id=f"target:{index}",
+            relationship_type="INHERITS", confidence=0.8, direct_observation=True,
+            evidence=[Evidence("src/app.py", index + 1, 0, f"evidence {index}", "test")],
+        )
+        for index in range(7)
+    ]
+    model = RepositoryModel(repository_name="example", relationships=relationships)
+    hub = build_knowledge_hub(
+        model, ArchitectureModel(system_name="example", system_type="application", description=""),
+        DomainDiscovery(), BusinessInsights(),
+        BusinessNarrative(system_name="example", system_purpose="Example"), [],
+    )
+    group = hub["symbol_relationships"]["inheritance"]
+    assert group["count"] == len(group["items"]) == 7
+    assert group["items"][-1]["evidence"][0]["extract"] == "evidence 6"
+
+    html = render_knowledge_hub_html(hub)
+    section = html.split('<div class="block" id="arch-symbol-relationships">', 1)[1].split(
+        "</div></div>", 1,
+    )[0]
+    assert "Inheritance (7)" in section
+    assert section.count("data-relationship-index=") == 7
+    assert 'aria-controls="symbol-relationships-2">Show 2 more</button>' in section
+    assert "evidence 6" in section
+    assert 'data-relationship-index="6" hidden' not in section
+
+
+def test_relationship_disclosures_toggle_independently():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to exercise relationship disclosures")
+    html = render_knowledge_hub_html(_framework_hub({}))
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    harness = """
+const vm = require("node:vm");
+const script = require("node:fs").readFileSync(0, "utf8");
+const lists = [7, 6].map(count => Array.from({length: count}, () => ({hidden: false})));
+const buttons = lists.map((entries, index) => ({
+  hidden: true, attrs: {"aria-controls": "list-" + index, "aria-expanded": "false"},
+  getAttribute(name) { return this.attrs[name]; },
+  setAttribute(name, value) { this.attrs[name] = value; },
+  addEventListener(name, callback) { this.click = callback; }
+}));
+const document = {
+  querySelectorAll(selector) { return selector === ".relationship-disclosure" ? buttons : []; },
+  querySelector() { return null; },
+  getElementById(id) {
+    const index = Number(id.slice(5));
+    return id.startsWith("list-") ? {querySelectorAll: () => lists[index]} : null;
+  }
+};
+vm.runInNewContext(script, {document, location: {hash: ""}, window: {addEventListener() {}}});
+function check(condition) { if (!condition) throw new Error("disclosure state mismatch"); }
+check(lists[0].filter(entry => entry.hidden).length === 2);
+check(lists[1].filter(entry => entry.hidden).length === 1);
+check(!buttons[0].hidden);
+buttons[0].click();
+check(lists[0].every(entry => !entry.hidden));
+check(lists[1][5].hidden);
+check(buttons[0].attrs["aria-expanded"] === "true" && buttons[0].textContent === "Show less");
+buttons[0].click();
+check(lists[0][5].hidden && lists[0][6].hidden);
+check(buttons[0].attrs["aria-expanded"] === "false" && buttons[0].textContent === "Show 2 more");
+"""
+    result = subprocess.run([node, "-e", harness], input=script, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_domain_workflow_cards_render_between_capabilities_and_flows():

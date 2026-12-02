@@ -66,6 +66,25 @@ def test_architecture_model_does_not_import_analyzers():
     )
 
 
+def test_artifact_explorer_uses_registered_descriptions(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Tool\n\nA developer tool for repository analysis.\n")
+    out = tmp_path / "out"
+    run_onboarding(repo, out)
+
+    hub = json.loads((out / "knowledge_hub.json").read_text())
+    manifest = json.loads((out / "manifest.json").read_text())
+    descriptions = {item["name"]: item["description"] for item in manifest["artifacts"]}
+    assert hub["artifact_descriptions"] == descriptions
+    assert all(descriptions.get(name) for name in hub["artifacts"])
+    html = (out / "knowledge_hub.html").read_text()
+    assert "<dd>Repository overview in Markdown.</dd>" in html
+    assert "<dd>High-level diagram of inferred component relationships.</dd>" in html
+    assert "<dd>Description unavailable.</dd>" not in html
+    assert "Business domains, related custom modules" not in html
+
+
 def test_optional_qdrant_appears_in_onboarding_without_implying_deployment(tmp_path):
     repo = tmp_path / "library"
     repo.mkdir()
@@ -560,6 +579,8 @@ def test_large_framework_repository_aggregates_and_supports_module_drilldown(tmp
     assert "Module01" not in module
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert any(item["name"] == "module_graph.mmd" for item in manifest["artifacts"])
+    html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert "<dd>Optional diagram focused on the selected module or area.</dd>" in html
     with pytest.raises(ValueError, match="Unknown module"):
         run_onboarding(repo, tmp_path / "invalid", module_graph="vendor/noisy/package")
 
