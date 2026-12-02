@@ -24,6 +24,11 @@ from models.models import RepositoryModel
 from models.symbols import Evidence, Relationship
 
 
+def _section(html, section_id):
+    start = html.index(f'<section id="{section_id}">')
+    return html[start:html.index("</section>", start) + len("</section>")]
+
+
 def _framework_hub(relationships_by_framework):
     relationships = []
     framework_summaries = {}
@@ -73,6 +78,39 @@ def _framework_hub(relationships_by_framework):
         DomainDiscovery(), BusinessInsights(),
         BusinessNarrative(system_name="framework-example", system_purpose="Example"), [],
     )
+
+
+@pytest.mark.parametrize("optional_views", [False, True])
+def test_navigation_groups_related_views_and_keeps_artifacts_last(optional_views):
+    hub = _framework_hub({})
+    if optional_views:
+        hub["repository_archetype"] = {
+            "archetype": "business_application", "confidence": 0.8, "evidence": [],
+        }
+        hub["workflows"] = [{
+            "name": "Checkout", "purpose": "Complete a purchase.", "domains": [], "modules": [],
+        }]
+        hub["critical_modules"] = [{
+            "name": "app", "tier": "core", "path": "app.py", "rationale": "Entry",
+            "domains": [], "business_impact": "Unknown", "recommendation": "Read",
+        }]
+        hub["api_inventory"] = {"endpoints": [], "warnings": ["API warning"]}
+        hub["visualizations"][0]["edges"] = [{"source": "a", "target": "b", "label": "uses"}]
+    html = render_knowledge_hub_html(hub)
+    nav = html.split('<nav aria-label="Knowledge Hub views">', 1)[1].split("</nav>", 1)[0]
+    links = re.findall(r'href="#([^"]+)"', nav)
+
+    expected = ["overview", "capabilities-workflows"]
+    if optional_views:
+        expected.append("business")
+    expected += ["learning-path", "week", "architecture"]
+    if optional_views:
+        expected.append("visualizations")
+    expected.append("framework-relationships")
+    if optional_views:
+        expected += ["modules", "apis"]
+    expected.append("artifacts")
+    assert links == expected
 
 
 def test_hub_preserves_inferred_edges_and_escapes_untrusted_names():
@@ -183,7 +221,9 @@ def test_findings_render_in_order_and_escape_evidence():
 def test_workflows_combine_findings_without_repeating_matching_descriptions():
     hub = _framework_hub({})
     hub["architecture"]["domain_workflows"] = [
-        {"name": "<Main Workflow>", "description": "Explains <work>.", "confidence": 0.8},
+        {"name": "<Main Workflow>", "description": "Explains <work>.", "confidence": 0.8,
+         "stages": [{"title": "<First stage>", "description": "Inspect <inputs>."}],
+         "capabilities": ["<Shared capability>"]},
         {"name": "Other Workflow", "description": "Another workflow.", "confidence": 0.8},
     ]
     hub["onboarding_experience"]["important_findings"] = [
@@ -192,15 +232,22 @@ def test_workflows_combine_findings_without_repeating_matching_descriptions():
         {"title": "<Separate finding>", "explanation": "A distinct observation."},
     ]
     html = render_knowledge_hub_html(hub)
-    section = html[html.index('<section id="workflows">'):html.index('<section id="architecture">')]
-    assert 'href="#workflows">Workflows</a>' in html
+    section = _section(html, "capabilities-workflows")
+    assert 'href="#capabilities-workflows">Capabilities &amp; Workflows</a>' in html
+    assert '<h2>Capabilities &amp; Workflows</h2>' in section
+    assert section.index('id="core-concepts"') < section.index('id="workflows"')
+    assert 'href="#core-concepts">Capabilities</a>' in section
+    assert 'href="#workflows">Workflows</a>' in section
     assert 'href="#important-findings"' not in html and 'id="important-findings"' not in html
     assert section.count("&lt;Main Workflow&gt;") == 1
     assert section.count("Explains &lt;work&gt;.") == 1
     assert "Additional &lt;insight&gt;." in section
     assert "Other Workflow" in section
     assert "&lt;Separate finding&gt;" in section and "A distinct observation." in section
-    assert '<a href="#architecture">Explore supporting architecture and workflow evidence</a>' in section
+    assert "Stages and contributing capabilities" in section
+    assert "&lt;First stage&gt;" in section and "Inspect &lt;inputs&gt;." in section
+    assert "Contributing capabilities:" in section and "&lt;Shared capability&gt;" in section
+    assert '<a href="#arch-workflows">Explore workflow evidence in Architecture &amp; Evidence</a>' in section
     assert 'hash === "important-findings" ? "workflows"' in html
 
 
@@ -210,9 +257,28 @@ def test_workflows_retains_findings_when_no_workflows_are_available():
         {"title": "Finding only", "explanation": "Useful observation."},
     ]
     html = render_knowledge_hub_html(hub)
-    section = html[html.index('<section id="workflows">'):html.index('<section id="architecture">')]
+    section = _section(html, "capabilities-workflows")
     assert "No workflows were inferred." in section
     assert "Finding only" in section and "Useful observation." in section
+
+
+def test_combined_view_keeps_distinct_capabilities_and_shared_workflows():
+    hub = _framework_hub({})
+    hub["onboarding_experience"]["core_concepts"] = [{
+        "name": "Dependency Analysis", "explanation": "Inspects dependencies.",
+        "importance": "Useful to understand.",
+    }]
+    hub["architecture"]["domain_workflows"] = [
+        {"name": "Dependency Analysis Workflow", "description": "Explains dependency discovery.",
+         "confidence": 0.8, "capabilities": ["Dependency Analysis"]},
+        {"name": "Architecture Analysis Workflow", "description": "Explains architecture discovery.",
+         "confidence": 0.8, "capabilities": ["Dependency Analysis"]},
+    ]
+
+    section = _section(render_knowledge_hub_html(hub), "capabilities-workflows")
+    assert "Inspects dependencies." in section and "Useful to understand." in section
+    assert "Explains dependency discovery." in section and "Explains architecture discovery." in section
+    assert section.count("<strong>Contributing capabilities:</strong> Dependency Analysis") == 2
 
 
 def test_core_concepts_combine_capabilities_and_preserve_distinct_context():
@@ -232,8 +298,8 @@ def test_core_concepts_combine_capabilities_and_preserve_distinct_context():
         {"name": "Extra capability", "description": "Additional capability.", "confidence": 0.7},
     ]
     html = render_knowledge_hub_html(hub)
-    section = html[html.index('<section id="core-concepts">'):html.index('<section id="learning-path">')]
-    assert 'href="#core-concepts">Core Concepts</a>' in html
+    section = _section(html, "capabilities-workflows")
+    assert 'href="#capabilities-workflows">Capabilities &amp; Workflows</a>' in html
     assert 'href="#capabilities"' not in html and 'id="capabilities"' not in html
     assert section.count("&lt;Foundation&gt;") == 1
     assert section.count("A short explanation.") == 1
@@ -241,7 +307,7 @@ def test_core_concepts_combine_capabilities_and_preserve_distinct_context():
     assert "A distinct capability explanation." in section and "Onboarding context." in section
     assert "Why this matters." in section and "An independent concept." in section
     assert section.index("Concept only") < section.index("Extra capability")
-    assert '<a href="#architecture">See all capabilities and supporting evidence</a>' in section
+    assert '<a href="#arch-capabilities">See capability evidence in Architecture &amp; Evidence</a>' in section
     assert 'hash === "capabilities" ? "core-concepts"' in html
 
 
@@ -251,7 +317,7 @@ def test_core_concepts_shows_capabilities_when_no_concepts_are_inferred():
         "name": "Capability only", "description": "Still available.", "confidence": 0.8,
     }]
     html = render_knowledge_hub_html(hub)
-    section = html[html.index('<section id="core-concepts">'):html.index('<section id="learning-path">')]
+    section = _section(html, "capabilities-workflows")
     assert "No core concepts were inferred." in section
     assert "Capability only" in section and "Still available." in section
 
@@ -269,7 +335,7 @@ def test_human_onboarding_sections_escape_content_without_ranking_metadata():
     assert "&lt;Start&gt;" in html and "&lt;source.py&gt;" in html
     assert "&lt;Reason&gt;" in html and "&lt;Stage&gt;" in html
     assert "<source.py>" not in html
-    onboarding_html = html[html.index('<section id="core-concepts">'):html.index('<section id="architecture">')]
+    onboarding_html = _section(html, "capabilities-workflows") + _section(html, "learning-path")
     assert "confidence" not in onboarding_html.lower() and "score" not in onboarding_html.lower()
 
 
@@ -310,7 +376,7 @@ def test_learning_path_includes_file_reasons_and_deferred_areas():
     experience["ignore_for_now"] = [{"path": "<fixtures>", "reason": "Not needed yet"}]
 
     html = render_knowledge_hub_html(hub)
-    learning = html[html.index('<section id="learning-path">'):html.index('<section id="workflows">')]
+    learning = _section(html, "learning-path")
     assert 'href="#learning-path">Learning Path</a>' in html
     assert 'href="#read-files"' not in html and 'id="read-files"' not in html
     assert "Read the &lt;entry point&gt; &mdash; <code>&lt;main.py&gt;</code>" in learning
@@ -351,7 +417,7 @@ def test_learning_path_combines_starting_advice_without_repeating_stages():
         {"path": "README.md", "reason": "Repository introduction.", "priority": "High"},
     ]
     html = render_knowledge_hub_html(hub)
-    learning = html[html.index('<section id="learning-path">'):html.index('<section id="workflows">')]
+    learning = _section(html, "learning-path")
     assert 'href="#start-here"' not in html and 'id="start-here"' not in html
     assert '<a href="#learning-path">Start the learning path</a>' in html
     assert "Begin with the &lt;basics&gt;." in learning
@@ -371,7 +437,7 @@ def test_starting_advice_survives_without_learning_stages():
         {"title": "Ask a maintainer", "explanation": "Confirm the purpose."},
     ]
     html = render_knowledge_hub_html(hub)
-    learning = html[html.index('<section id="learning-path">'):html.index('<section id="workflows">')]
+    learning = _section(html, "learning-path")
     assert "Ask a maintainer" in learning and "Confirm the purpose." in learning
     assert "No evidence-backed learning stages were inferred." in learning
 
@@ -395,7 +461,7 @@ def test_repository_guide_combines_overviews_without_repeating_purpose(technical
         hub["overview"]["business_focus"] = ["<Payments>"]
 
     html = render_knowledge_hub_html(hub)
-    guide = html[html.index('<section id="overview">'):html.index('<section id="core-concepts">')]
+    guide = _section(html, "overview")
     assert '<a href="#overview">Repository Guide</a>' in html
     assert "<h2>Repository Guide</h2>" in guide
     assert 'id="analysis-overview"' not in html and 'href="#analysis-overview"' not in html
@@ -457,7 +523,7 @@ def test_architecture_jump_links_select_their_view_and_scroll_to_target():
         pytest.skip("Node.js is required to exercise the generated navigation script")
 
     html = render_knowledge_hub_html(_framework_hub({}))
-    jump_links = html.split('<div class="section-jump"', 1)[1].split("</div>", 1)[0]
+    jump_links = _section(html, "architecture").split('<div class="section-jump"', 1)[1].split("</div>", 1)[0]
     anchors = re.findall(r'href="#([^"]+)"', jump_links)
     assert anchors
     for anchor in anchors:
@@ -468,7 +534,7 @@ def test_architecture_jump_links_select_their_view_and_scroll_to_target():
 const vm = require("node:vm");
 const { script, anchors } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
 function run(initialHash) {
-  const sections = ["overview", "architecture", "learning-path"].map(id => ({
+  const sections = ["overview", "architecture", "learning-path", "capabilities-workflows"].map(id => ({
     id, hidden: false, closest: () => sections.find(section => section.id === id)
   }));
   const links = sections.map(section => ({
@@ -481,6 +547,12 @@ function run(initialHash) {
     closest: () => sections[1],
     scrollIntoView: () => { scrolled = id; }
   }]));
+  for (const id of ["core-concepts", "workflows"]) {
+    targets[id] = {
+      closest: () => sections[3],
+      scrollIntoView: () => { scrolled = id; }
+    };
+  }
   const handlers = {};
   const location = {hash: initialHash};
   const document = {
@@ -512,6 +584,10 @@ for (const anchor of anchors) {
   check(run("#" + anchor), "architecture", anchor);
 }
 check(run("#read-files"), "learning-path", null);
+check(run("#core-concepts"), "capabilities-workflows", "core-concepts");
+check(run("#capabilities"), "capabilities-workflows", "core-concepts");
+check(run("#workflows"), "capabilities-workflows", "workflows");
+check(run("#important-findings"), "capabilities-workflows", "workflows");
 check(run("#missing"), "overview", null);
 """
     result = subprocess.run(

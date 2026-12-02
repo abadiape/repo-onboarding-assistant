@@ -16,6 +16,7 @@
   main { padding:.7rem 1.25rem 3rem; overflow-wrap:anywhere; }
   section[hidden] { display:none; }
   h2 { margin:.2rem 0 .7rem; font-size:1.35rem; } h3 { margin:.1rem 0 .5rem; font-size:1rem; }
+  #capabilities-workflows h4 { margin:.1rem 0 .5rem; font-size:1rem; }
   p { margin:.35rem 0 .65rem; } ul,ol { margin:.4rem 0; padding-left:1.3rem; }
   code { background:#edf3f6; border-radius:.2rem; padding:.08rem .25rem; }
   .notice,.empty { color:var(--muted); } .notice { font-size:.9rem; margin:.2rem 0 .8rem; }
@@ -66,9 +67,10 @@
 <body>
 <header><h1>$title</h1><p>Knowledge Hub · Repository onboarding</p></header>
 <nav aria-label="Knowledge Hub views">
-  <a href="#overview">Repository Guide</a><a href="#core-concepts">Core Concepts</a><a href="#learning-path">Learning Path</a><a href="#workflows">Workflows</a><a href="#architecture">Architecture &amp; Evidence</a>$business_nav$framework_nav
-  $modules_nav$api_nav<a href="#week">First Week</a>
-  $visual_nav<a href="#artifacts">Artifact Explorer</a>
+  <a href="#overview">Repository Guide</a><a href="#capabilities-workflows">Capabilities &amp; Workflows</a>$business_nav
+  <a href="#learning-path">Learning Path</a><a href="#week">First Week</a>
+  <a href="#architecture">Architecture &amp; Evidence</a>$visual_nav$framework_nav$modules_nav$api_nav
+  <a href="#artifacts">Artifact Explorer</a>
 </nav>
 <main>
   $overview_section
@@ -80,9 +82,8 @@
       $defer_section
     </details>
   </section>
-  $concepts_section
+  $capabilities_workflows_section
   $learning_path_section
-  $workflows_section
   $business_section
   <section id="architecture">
     <h2>Architecture &amp; Evidence</h2>
