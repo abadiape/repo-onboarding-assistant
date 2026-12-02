@@ -266,23 +266,24 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         elif explanation and description and description.casefold() in explanation.casefold():
             description = ""
         concept_cards.append(
-            f'<article class="card"><h3>{_e(concept["name"])}</h3>'
+            f'<article class="card"><h4>{_e(concept["name"])}</h4>'
             + (f'<p>{_e(description)}</p>' if description else "")
             + (f'<p>{_e(explanation)}</p>' if explanation else "")
             + (f'<p>{_e(concept["importance"])}</p>' if concept["importance"] else "")
             + '</article>'
         )
     additional_capabilities = "".join(
-        f'<article class="card"><h3>{_e(item["name"])}</h3><p>{_e(item["description"])}</p></article>'
+        f'<article class="card"><h4>{_e(item["name"])}</h4><p>{_e(item["description"])}</p></article>'
         for item in capabilities_by_name.values()
     )
-    concepts_section = (
-        '<section id="core-concepts"><h2>Core Concepts</h2><div class="stack">'
+    capabilities_content = (
+        '<div class="block" id="core-concepts"><h3>Capabilities</h3>'
+        '<p>Capabilities describe what the repository can do.</p><div class="stack">'
         + ("".join(concept_cards) or '<p class="empty">No core concepts were inferred.</p>')
         + '</div>'
-        + (f'<div class="block"><h2>More Capabilities</h2><div class="stack">{additional_capabilities}</div></div>'
+        + (f'<div class="block"><h3>More Capabilities</h3><div class="stack">{additional_capabilities}</div></div>'
            if additional_capabilities else "")
-        + '<p><a href="#architecture">See all capabilities and supporting evidence</a></p></section>'
+        + '<p><a href="#arch-capabilities">See capability evidence in Architecture &amp; Evidence</a></p></div>'
     )
     recommended_files = {
         item["path"]: item for item in onboarding.get("recommended_files", [])
@@ -371,19 +372,40 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             if explanation and explanation.casefold() not in seen:
                 extra_descriptions.append(f'<p><strong>Finding:</strong> {_e(explanation)}</p>')
                 seen.add(explanation.casefold())
+        workflow_stages = workflow.get("stages", [])
+        workflow_capabilities = workflow.get("capabilities", [])
+        workflow_details = ""
+        if workflow_stages or workflow_capabilities:
+            workflow_details = (
+                '<details><summary>Stages and contributing capabilities</summary>'
+                + ('<ol>' + "".join(
+                    f'<li><strong>{_e(stage["title"])}</strong> — {_e(stage["description"])}</li>'
+                    for stage in workflow_stages
+                ) + '</ol>' if workflow_stages else "")
+                + (f'<p><strong>Contributing capabilities:</strong> {_e(", ".join(workflow_capabilities))}</p>'
+                   if workflow_capabilities else "")
+                + '</details>'
+            )
         human_workflow_cards.append(
-            f'<article class="card"><h3>{_e(workflow["name"])}</h3><p>{_e(description)}</p>'
-            + "".join(extra_descriptions) + '</article>'
+            f'<article class="card"><h4>{_e(workflow["name"])}</h4><p>{_e(description)}</p>'
+            + "".join(extra_descriptions) + workflow_details + '</article>'
         )
     remaining_findings = [item for group in findings_by_title.values() for item in group]
-    workflows_section = (
-        '<section id="workflows"><h2>Workflows</h2><div class="stack">'
+    capabilities_workflows_section = (
+        '<section id="capabilities-workflows"><h2>Capabilities &amp; Workflows</h2>'
+        '<p>Explore what the repository can do, then see how those capabilities may combine into workflows. '
+        'These are inferred from static evidence, not observed runtime execution.</p>'
+        '<div class="section-jump" role="navigation" aria-label="Capabilities and workflows topics">'
+        '<strong>Jump to:</strong><a href="#core-concepts">Capabilities</a><a href="#workflows">Workflows</a></div>'
+        + capabilities_content
+        + '<div class="block" id="workflows"><h3>Workflows</h3>'
+        '<p>Workflows bring capabilities together to accomplish larger activities.</p><div class="stack">'
         + ("".join(human_workflow_cards) or '<p class="empty">No workflows were inferred.</p>')
         + '</div>'
-        + (('<div class="block"><h2>Other Important Findings</h2><div class="stack">'
-            + "".join(f'<article class="card"><h3>{_e(item["title"])}</h3><p>{_e(item["explanation"])}</p></article>'
+        + (('<div class="block"><h3>Other Important Findings</h3><div class="stack">'
+            + "".join(f'<article class="card"><h4>{_e(item["title"])}</h4><p>{_e(item["explanation"])}</p></article>'
                       for item in remaining_findings) + '</div></div>') if remaining_findings else "")
-        + '<p><a href="#architecture">Explore supporting architecture and workflow evidence</a></p></section>'
+        + '<p><a href="#arch-workflows">Explore workflow evidence in Architecture &amp; Evidence</a></p></div></section>'
     )
     focus = _list(overview["business_focus"], "No business focus inferred; confirm priorities with a maintainer.")
     starts = _list(overview["starting_areas"], "Ask a maintainer for the most important workflow.", ordered=True)
@@ -864,8 +886,8 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     return template.substitute(
         title=_e(overview["repository_name"]), notice=notice, overview_cards=overview_cards,
         overview_section=overview_section,
-        concepts_section=concepts_section, learning_path_section=learning_path_section,
-        workflows_section=workflows_section,
+        capabilities_workflows_section=capabilities_workflows_section,
+        learning_path_section=learning_path_section,
         overview_extra=overview_extra, business_nav=business_nav, business_section=business_section,
         modules_nav=modules_nav, modules_section=modules_section, visual_nav=visual_nav, visual_section=visual_section,
         api_nav=api_nav, api_section=api_section,

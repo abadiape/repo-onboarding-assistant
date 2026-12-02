@@ -580,14 +580,13 @@ connection. Its SVG visualizations support zoom, drag-to-pan, fullscreen, and
 export. They summarize inferred architecture relationships, conceptual flow,
 and workflow/domain associations rather than executing Mermaid.
 The Repository Guide combines the purpose and expandable analysis details.
-The opening views also present core concepts and a task-oriented learning path
+The opening views also present capabilities, workflows, and a task-oriented learning path
 with starting advice, reasons for reading each file, and areas to
 defer. These views avoid ranking metrics; analysis details retain diagnostic
 evidence and scores.
-Core Concepts includes the full capability list and links to supporting evidence,
-with foundational concepts presented first.
-The Workflows view combines workflow summaries with any distinct important
-findings and links to their supporting architecture evidence.
+Capabilities & Workflows presents the full capability list, with foundational
+concepts first, alongside workflow summaries, stages, contributing capabilities,
+distinct important findings, and links to supporting architecture evidence.
 Suggestions are inferred from static repository data; missing information is
 left unidentified, and maintainers can help validate the guidance.
 The Knowledge Hub groups framework and convention relationships by normalized
