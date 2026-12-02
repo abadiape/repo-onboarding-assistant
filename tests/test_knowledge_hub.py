@@ -269,6 +269,28 @@ def test_human_onboarding_sections_escape_content_without_ranking_metadata():
     assert "confidence" not in onboarding_html.lower() and "score" not in onboarding_html.lower()
 
 
+def test_first_week_is_a_guided_sequence_and_formats_inline_paths():
+    hub = _framework_hub({})
+    hub["learning_path"] = [
+        {"title": "<Find the entry point>", "detail": "Start with `src/<main>.py`, then ask <owner>."},
+        {"title": "Trace a workflow", "detail": "Follow one example through the application."},
+    ]
+
+    html = render_knowledge_hub_html(hub)
+    week_start = html.index('<section id="week">')
+    week = html[week_start:html.index("</section>", week_start)]
+
+    assert "<h2>Your First Week</h2>" in week
+    assert "Build understanding one step at a time." in week
+    assert '<div class="stack week-plan">' in week
+    assert '<article class="card day"><span>Day 1</span><div>' in week
+    assert "<h3>&lt;Find the entry point&gt;</h3>" in week
+    assert "<code>src/&lt;main&gt;.py</code>" in week
+    assert "then ask &lt;owner&gt;." in week
+    assert "Start with `src/" not in week
+    assert '<a href="#learning-path">Learning Path</a>' in week
+
+
 def test_learning_path_includes_file_reasons_and_deferred_areas():
     hub = _framework_hub({})
     experience = hub["onboarding_experience"]
@@ -409,6 +431,22 @@ def test_flow_diagram_explains_components_and_relationship_evidence():
     assert "src/model/example.py:2" in html
 
 
+def test_architecture_view_explains_how_to_read_and_links_to_sections():
+    hub = _framework_hub({})
+
+    html = render_knowledge_hub_html(hub)
+    architecture_start = html.index('<section id="architecture">')
+    architecture = html[architecture_start:html.index("</section>", architecture_start)]
+
+    assert "<h2>Architecture &amp; Evidence</h2>" in architecture
+    assert "How to use this view" in architecture
+    assert "Treat these static inferences as a guide for exploration, not a runtime trace." in architecture
+    assert 'href="#arch-entry-points"' in architecture
+    assert 'id="arch-entry-points"' in architecture
+    assert 'href="#arch-learning-path"' in architecture
+    assert 'href="#framework-relationships"' in architecture
+
+
 def test_api_routes_group_methods_without_dropping_duplicate_declarations():
     def endpoint(path, method, module):
         return {
@@ -529,7 +567,7 @@ def test_framework_relationship_html_preserves_uncertainty_and_evidence():
     assert "declaration evidence" in html
     assert "confidence 0.9" in html
     assert "observed declaration" in html
-    assert "Resolver: fastapi_resolver" in html
+    assert "<strong>Resolver:</strong> fastapi_resolver" in html
     assert "route: /health" in html
     assert "http methods: GET" in html
 
@@ -575,7 +613,7 @@ def test_framework_relationship_empty_states_are_neutral():
 
     detected_without_relationships = _framework_hub({"fastapi": {}})
     detected_html = render_knowledge_hub_html(detected_without_relationships)
-    assert "Fastapi (0)" in detected_html
+    assert "FastAPI" in detected_html and "0 relationships" in detected_html
     assert "no supported declarations were found" in detected_html
     assert 'class="relationship-disclosure"' not in detected_html
 

@@ -3,6 +3,7 @@
 # ruff: noqa: PLC0414
 from __future__ import annotations
 
+import re
 from html import escape
 from pathlib import Path
 from string import Template
@@ -31,6 +32,15 @@ def _e(value: object) -> str:
     return escape(str(value), quote=True)
 
 
+def _inline_code(value: str) -> str:
+    parts = re.split(r"(`[^`]+`)", value)
+    return "".join(
+        f"<code>{_e(part[1:-1])}</code>" if part.startswith("`") and part.endswith("`")
+        else _e(part)
+        for part in parts
+    )
+
+
 def _evidence_summary(records: list[dict[str, Any]], name_key: str) -> str:
     """Show one representative of each source type without truncating names."""
     examples = {}
@@ -51,6 +61,11 @@ def _relationship_label(relationship_type: str) -> str:
         relationship_type,
         relationship_type.replace("_", " ").lower().capitalize(),
     )
+
+
+def _framework_label(name: str) -> str:
+    labels = {"fastapi": "FastAPI", "pytest": "pytest"}
+    return labels.get(name.casefold(), name.replace("_", " ").replace("-", " ").title())
 
 
 def _framework_relationship_groups(
@@ -87,14 +102,15 @@ def _framework_relationship_groups(
                     f'{", ".join(str(part) for part in value) if isinstance(value, list) else value}'
                 )
             evidence_details = "".join(
-                '<br><small>' + _e(
+                '<p><strong>Source:</strong> <code>' + _e(
                     f'{evidence.get("path") or "Source location unavailable"}:'
                     f'{evidence.get("line", "")}:{evidence.get("column", "")} '
                     f'({evidence.get("detector", "detector unavailable")})'
-                ) + '</small>'
-                + (f'<br><small>{_e(evidence["extract"])}</small>' if evidence.get("extract") else "")
+                ) + '</code>'
+                + (f'<br>{_e(evidence["extract"])}' if evidence.get("extract") else "")
+                + '</p>'
                 for evidence in item.get("evidence", [])
-            ) or '<br><small>Source location unavailable</small>'
+            ) or '<p>Source location unavailable.</p>'
             status = metadata.get("resolution_status", "resolved")
             receiver_status = metadata.get("receiver_resolution_status")
             if receiver_status:
@@ -103,13 +119,19 @@ def _framework_relationship_groups(
             resolver_id = metadata.get("resolver_id", "unavailable")
             entries.append(
                 f'<li data-relationship-index="{item_index}">'
+                + '<details class="relationship-item"><summary>'
                 + '<strong>' + _e(_relationship_label(relationship_type)) + ':</strong> '
                 + _e(item.get("source_name") or item["source_id"]) + ' → '
                 + _e(item.get("target_name") or item["target_id"])
-                + f' <span>({_e(status)}, {_e(observation)}, confidence {_e(item["confidence"])})</span>'
-                + (f'<br><span>{_e("; ".join(str(value) for value in facts))}</span>' if facts else "")
-                + f'<br><span>Resolver: {_e(resolver_id)}</span>'
-                + evidence_details + '</li>'
+                + '</summary>'
+                + f'<p class="relationship-status">{_e(status)} · {_e(observation)} · '
+                + f'confidence {_e(item["confidence"])}</p>'
+                + '<div class="relationship-evidence">'
+                + (f'<p><strong>Declaration details:</strong> {_e("; ".join(str(value) for value in facts))}</p>'
+                   if facts else "")
+                + f'<p><strong>Resolver:</strong> {_e(resolver_id)}</p>'
+                + evidence_details
+                + '</div></details></li>'
             )
         list_id = f"framework-relationships-{framework_index}-{type_index}"
         button = ""
@@ -120,9 +142,9 @@ def _framework_relationship_groups(
                 f'Show {len(entries) - 5} more</button>'
             )
         groups.append(
-            '<div class="relationship-type-group"><h4>'
-            + f'{_e(_relationship_label(relationship_type))} ({len(entries)})</h4>'
-            + f'<ul id="{list_id}">{"".join(entries)}</ul>{button}</div>'
+            '<details class="relationship-type-group" open><summary>'
+            + f'{_e(_relationship_label(relationship_type))} ({len(entries)})</summary>'
+            + f'<ul id="{list_id}">{"".join(entries)}</ul>{button}</details>'
         )
     return "".join(groups), len(groups)
 
@@ -401,7 +423,8 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     if len(architecture["components"]) > 12:
         components += '<p class="empty">Additional components are available in the architecture map.</p>'
     week = "".join(
-        f'<article class="card day"><span>Day {index}</span><h3>{_e(day["title"])}</h3><p>{_e(day["detail"])}</p></article>'
+        f'<article class="card day"><span>Day {index}</span><div>'
+        f'<h3>{_e(day["title"])}</h3><p>{_inline_code(day["detail"])}</p></div></article>'
         for index, day in enumerate(days, 1)
     )
     workflows = "".join(
@@ -536,7 +559,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         f'<div class="stack">{module_cards}</div></section>'
     ) if modules else ""
     flow_section = (
-        f'<div class="block"><h2>Execution Flow</h2><p class="notice">A conceptual path based on inferred relationships, not a runtime trace. Open the legend to inspect role definitions and evidence.</p>{_diagram(hub["visualizations"][1], 10, component_details)}</div>'
+        f'<div class="block" id="arch-execution-flow"><h2>Execution Flow</h2><p class="notice">A conceptual path based on inferred relationships, not a runtime trace. Open the legend to inspect role definitions and evidence.</p>{_diagram(hub["visualizations"][1], 10, component_details)}</div>'
     ) if hub["visualizations"][1]["edges"] else ""
     entry_point_cards = "".join(
         '<article class="card"><h3>' + _e(item["type"]) + '</h3>'
@@ -674,35 +697,40 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         ) + '</ol>'
     ) or '<p class="empty">Begin with the README and ask a maintainer for the primary workflow.</p>'
     architectural_insights_section = (
-        '<div class="block"><h2>Entry Points</h2><p class="notice">Detected statically from framework relationships, Python declarations, and repository conventions.'
+        '<div class="block" id="arch-entry-points"><h2>Entry Points</h2>'
+        '<p class="notice">Potential places where execution can begin, such as routes, commands, or public APIs. '
+        'Detected statically from framework relationships, Python declarations, and repository conventions.'
         f'{_e(entry_point_notice)}</p>'
         f'<div class="grid">{entry_point_cards}</div></div>'
-        '<div class="block"><h2>Architectural Findings</h2>'
-        '<p class="notice">Existing workflows explained by linked evidence; confidence is a heuristic, not a probability or ranking. See architectural_findings.json for full evidence and reasoning.</p>'
+        '<div class="block" id="arch-findings"><h2>Architectural Findings</h2>'
+        '<p class="notice">Evidence-backed explanations of existing workflows. Confidence is a heuristic, not a probability or ranking. '
+        'See architectural_findings.json for full evidence and reasoning.</p>'
         f'<div class="grid">{finding_cards}</div></div>'
-        '<div class="block"><h2>Architectural Capabilities</h2>'
-        '<p class="notice">Deterministic capability matches supported by multiple independent evidence types; confidence is a heuristic, not a probability.</p>'
+        '<div class="block" id="arch-capabilities"><h2>Architectural Capabilities</h2>'
+        '<p class="notice">Repository capabilities inferred from multiple kinds of evidence. Confidence is a heuristic, not a probability.</p>'
         f'<div class="grid">{capability_cards}</div></div>'
-        '<div class="block"><h2>Domain Workflows</h2>'
-        '<p class="notice">Deterministic, evidence-based summaries of how repository capabilities combine into system-level activities; confidence is a heuristic, not a probability.</p>'
+        '<div class="block" id="arch-workflows"><h2>Domain Workflows</h2>'
+        '<p class="notice">Summaries of how repository capabilities may combine into larger activities, based on linked evidence. '
+        'Confidence is a heuristic, not a probability.</p>'
         f'<div class="grid">{workflow_cards}</div></div>'
-        '<div class="block"><h2>Architectural Flows</h2>'
-        '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe the representative path, not a sequence across all evidence.</p>'
+        '<div class="block" id="arch-architectural-flows"><h2>Architectural Flows</h2>'
+        '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe a representative path, not a sequence across all evidence.</p>'
         f'<div class="grid">{architectural_flow_cards}</div></div>'
-        '<div class="block"><h2>Critical Components</h2>'
+        '<div class="block" id="arch-critical-components"><h2>Critical Components</h2>'
         f'<p class="notice">{_e(critical_component_notice)}</p>'
         f'<div class="grid">{critical_component_cards}</div></div>'
-        '<div class="block"><h2>Architectural Hotspots</h2>'
-        '<p class="notice">Fan-in, fan-out, and reachability count resolved static symbol relationships; they are prioritization signals, not measured runtime importance.</p>'
+        '<div class="block" id="arch-hotspots"><h2>Architectural Hotspots</h2>'
+        '<p class="notice">Fan-in, fan-out, and reachability count resolved static symbol relationships. '
+        'These are prioritization signals, not measured runtime importance.</p>'
         f'<div class="grid">{hotspot_cards}</div></div>'
-        '<div class="block"><h2>Main Execution Flows</h2>'
+        '<div class="block" id="arch-execution-flows"><h2>Main Execution Flows</h2>'
         f'<p class="notice">Resolved static call paths; not runtime traces or guaranteed business order.{_e(execution_flow_notice)}</p>'
         f'<div class="grid">{resolved_flow_cards}</div></div>'
-        f'<div class="block"><h2>Dependency Overview</h2><article class="card">{dependency_text}</article></div>'
-        f'<div class="block"><h2>Suggested Learning Path</h2><article class="card">{architecture_learning}</article></div>'
+        f'<div class="block" id="arch-dependencies"><h2>Dependency Overview</h2><article class="card">{dependency_text}</article></div>'
+        f'<div class="block" id="arch-learning-path"><h2>Suggested Learning Path</h2><article class="card">{architecture_learning}</article></div>'
     )
-    layers_section = f'<div class="block"><h2>Architectural Layers</h2><div class="grid">{layers}</div></div>' if architecture["layers"] else ""
-    components_section = f'<div class="block"><h2>Major Components</h2><div class="grid">{components}</div></div>' if architecture["components"] else ""
+    layers_section = f'<div class="block" id="arch-layers"><h2>Architectural Layers</h2><div class="grid">{layers}</div></div>' if architecture["layers"] else ""
+    components_section = f'<div class="block" id="arch-components"><h2>Major Components</h2><div class="grid">{components}</div></div>' if architecture["components"] else ""
     relationship_cards = []
     for key, group in hub.get("symbol_relationships", {}).items():
         if not group["count"]:
@@ -724,7 +752,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             + "<ul>" + "".join(rows) + "</ul></article>"
         )
     symbol_relationships_section = (
-        '<div class="block"><h2>Symbol Relationship Evidence</h2>'
+        '<div class="block" id="arch-symbol-relationships"><h2>Symbol Relationship Evidence</h2>'
         '<p class="notice">Static observations and inferred associations, not runtime activation or test coverage. '
         'Unresolved names remain unresolved. Up to five examples per type are shown.</p>'
         '<div class="grid">' + "".join(relationship_cards) + '</div></div>'
@@ -749,37 +777,86 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             body = '<p class="empty">Relationships were found, but details are unavailable.</p>'
         warnings = group.get("diagnostic_warnings", [])
         if warnings:
-            body += '<p><strong>Static-analysis warnings</strong></p><ul>' + "".join(
+            body += '<div class="analysis-warnings"><h4>Analysis notes</h4><ul>' + "".join(
                 f'<li>{_e(item.get("path", ""))}:{_e(item.get("line", ""))} '
                 f'{_e(item.get("message", ""))}</li>'
                 for item in warnings
-            ) + '</ul>'
+            ) + '</ul></div>'
+        scope = format_evidence_scope(group["scope_counts"]) if group.get("scope_counts") else ""
         framework_cards.append(
-            '<article class="card"><h3>' + _e(framework.title()) + f' ({_e(total)})</h3>'
-            + (f'<p class="notice"><strong>Evidence scope:</strong> {_e(format_evidence_scope(group["scope_counts"]))}</p>'
-               if group.get("scope_counts") else "")
-            + f'<p class="notice">Signals: {_e(", ".join(group.get("detection_signals", [])) or "static convention")}; '
+            '<details class="card framework-card"><summary><strong>'
+            + _e(_framework_label(framework)) + '</strong><span>'
+            + f'{_e(total)} relationships'
+            + (f' · {_e(scope)}' if scope else "")
+            + '</span></summary><div class="framework-content">'
+            + (f'<p class="notice"><strong>Evidence scope:</strong> {_e(scope)}</p>' if scope else "")
+            + '<details class="relationship-analysis"><summary>Detection and resolution details</summary><p>'
+            + f'<strong>Signals:</strong> {_e(", ".join(group.get("detection_signals", [])) or "static convention")}; '
             f'Unresolved: {_e(group.get("unresolved_count", 0))}; '
             f'Ambiguous: {_e(group.get("ambiguous_count", 0))}; '
             f'Partial: {_e(group.get("partial_count", 0))}; '
-            f'resolvers: {_e(", ".join(group.get("resolver_ids", [])) or "none")}</p>'
-            + body + '</article>'
+            f'resolvers: {_e(", ".join(group.get("resolver_ids", [])) or "none")}</p></details>'
+            + body + '</div></details>'
         )
     if framework_cards:
-        framework_body = '<div class="grid">' + "".join(framework_cards) + '</div>'
+        framework_body = '<div class="stack framework-list">' + "".join(framework_cards) + '</div>'
     elif detected or conventions:
         framework_body = '<p class="empty">Supported framework or convention signals were detected, but no supported relationships were found.</p>'
     else:
         framework_body = '<p class="empty">No supported framework or registration conventions were detected.</p>'
+    framework_total = sum(
+        group.get("relationship_count", 0)
+        for group in framework_view.get("frameworks", {}).values()
+    )
     framework_section = (
         '<section id="framework-relationships"><h2>Framework Relationships</h2>'
-        '<p class="notice">Evidence scope describes where declarations were found. Test-fixture or example evidence does not mean the analysed product runs that framework. '
+        '<p>Browse framework and convention declarations that connect routes, providers, and other local symbols. '
+        'These static relationships are useful investigation leads, not proof that a framework is active.</p>'
+        f'<p class="notice">{_e(framework_total)} relationships across '
+        f'{_e(len(framework_view.get("frameworks", {})))} framework groups.</p>'
+        '<div class="card framework-guide"><h3>How to explore</h3>'
+        '<p>Expand a framework to see relationship types. Open a relationship for its resolution status, declaration details, resolver, and source evidence. '
+        'Use <strong>Show more</strong> to reveal additional examples.</p></div>'
+        '<details class="card relationship-scope"><summary>Evidence scope and analysis limits</summary>'
+        '<p>Evidence scope describes where declarations were found. Test-fixture or example evidence does not mean the analysed product runs that framework. '
         'Scope counts may overlap when a relationship has evidence in multiple scopes.</p>'
-        '<p class="notice">Static syntax and bounded convention evidence only; these findings do not establish runtime activation, reachability, deployment, execution order, or a call graph. '
-        'Unresolved endpoints remain explicit. Each relationship type initially shows up to five examples; additional evidence can be expanded in place.</p>'
+        '<p>Static syntax and bounded convention evidence only; these findings do not establish runtime activation, reachability, deployment, execution order, or a call graph. '
+        'Unresolved endpoints remain explicit.</p></details>'
         + framework_body + '</section>'
     )
     framework_nav = '<a href="#framework-relationships">Framework Relationships</a>'
+    architecture_topics = [
+        ("arch-entry-points", "Entry points"),
+        ("arch-findings", "Findings"),
+        ("arch-capabilities", "Capabilities"),
+        ("arch-workflows", "Workflows"),
+        ("arch-architectural-flows", "Flow families"),
+        ("arch-critical-components", "Critical components"),
+        ("arch-hotspots", "Hotspots"),
+        ("arch-execution-flows", "Execution paths"),
+        ("arch-dependencies", "Dependencies"),
+        ("arch-learning-path", "Suggested learning path"),
+    ]
+    if architecture.get("components"):
+        architecture_topics.insert(1, ("arch-components", "Major components"))
+    if architecture.get("layers"):
+        architecture_topics.insert(2 if architecture.get("components") else 1, ("arch-layers", "Layers"))
+    if relationship_cards:
+        architecture_topics.append(("arch-symbol-relationships", "Symbol relationships"))
+    if architecture.get("observations"):
+        architecture_topics.append(("arch-observations", "Repository-specific evidence"))
+    if hub["visualizations"][1]["edges"]:
+        architecture_topics.append(("arch-execution-flow", "Conceptual flow diagram"))
+    architecture_guide = (
+        '<div class="card architecture-guide"><h3>How to use this view</h3>'
+        '<p>Start with likely entry points and major components. Findings, capabilities, and flow summaries connect those pieces; '
+        'source evidence and <a href="#framework-relationships">Framework Relationships</a> let you inspect why. '
+        'Treat these static inferences as a guide for exploration, not a runtime trace.</p></div>'
+        '<div class="section-jump" role="navigation" aria-label="Architecture topics">'
+        '<strong>Jump to:</strong>'
+        + "".join(f'<a href="#{anchor}">{_e(label)}</a>' for anchor, label in architecture_topics)
+        + '</div>'
+    )
     diagrams = [_diagram(item, index, component_details) for index, item in enumerate(hub["visualizations"]) if item["edges"]]
     visual_nav = '<a href="#visualizations">Visualizations</a>' if diagrams else ""
     visual_section = '<section id="visualizations"><h2>Visualizations</h2><p class="notice">Offline SVG maps generated from structured findings. Associations are inferred.</p><div class="stack">' + "".join(diagrams) + '</div></section>' if diagrams else ""
@@ -798,8 +875,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             f'{_list(overview["defer"][:8], "")}</details></div>'
         ) if overview["defer"] else "",
         architecture_description=_e(architecture["description"] or "No architecture overview was inferred."),
+        architecture_guide=architecture_guide,
         architecture_observations=(
-            '<div class="block"><h2>Repository-specific evidence</h2>'
+            '<div class="block" id="arch-observations"><h2>Repository-specific evidence</h2>'
             '<p class="notice">Path and name matches suggest investigation points, not verified responsibilities.</p>'
             + _list(architecture.get("observations", []), "") + '</div>'
         ) if architecture.get("observations") else "",

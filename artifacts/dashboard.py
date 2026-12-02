@@ -18,12 +18,56 @@ def _escape(value: object) -> str:
 
 def _inline_markdown(value: str) -> str:
     escaped = _escape(value)
+
     def render(match: re.Match[str]) -> str:
         token = match.group()
         if token.startswith("`"):
             return f"<code>{token[1:-1]}</code>"
         return f"<strong>{token[2:-2]}</strong>"
+
     return re.sub(r"`[^`]+`|\*\*[^*\n]+\*\*", render, escaped)
+
+
+def _framework_label(name: str) -> str:
+    labels = {"fastapi": "FastAPI", "pytest": "pytest"}
+    return labels.get(name.casefold(), name.replace("_", " ").replace("-", " ").title())
+
+
+def _relationship_label(relationship_type: str) -> str:
+    labels = {
+        "BINDS_IMPLEMENTATION": "Implementation binding",
+        "CONFIGURES_URLCONF": "URL configuration",
+        "DECLARES_ROUTE": "Route declaration",
+        "DEPENDS_ON_PROVIDER": "Provider dependency",
+        "HANDLES_ROUTE": "Route handler",
+        "INCLUDES_ROUTER": "Router inclusion",
+        "PARAMETRIZES_TEST": "Parameterized test",
+        "REGISTERS": "Component registration",
+        "REGISTERS_COMPONENT": "Component registration",
+        "USES_FIXTURE": "Fixture use",
+    }
+    return labels.get(
+        relationship_type,
+        relationship_type.replace("_", " ").lower().capitalize(),
+    )
+
+
+def _relationship_endpoint(value: str, symbol_names: dict[str, str]) -> str:
+    if value in symbol_names:
+        return symbol_names[value]
+    prefixes = (
+        "unresolved:python:",
+        "python:function:",
+        "python:class:",
+        "python:module:",
+        "python:route:",
+        "python:framework-object:",
+    )
+    for prefix in prefixes:
+        if value.startswith(prefix):
+            name = value[len(prefix):]
+            return f"Unresolved {name}" if prefix.startswith("unresolved:") else name
+    return value
 
 
 def _render_markdown(markdown: str) -> str:
@@ -85,7 +129,16 @@ def _render_markdown(markdown: str) -> str:
                 rendered.append(f"<{expected_tag}>")
                 list_tag = expected_tag
             item = unordered or ordered
-            rendered.append(f"<li>{_inline_markdown(item.group(1))}</li>")
+            value = item.group(1)
+            if " Evidence:" in value:
+                description, evidence = value.split(" Evidence:", 1)
+                rendered.append(
+                    "<li>" + _inline_markdown(description)
+                    + '<details class="summary-evidence"><summary>Supporting evidence</summary><p>'
+                    + _inline_markdown(evidence.strip()) + "</p></details></li>"
+                )
+            else:
+                rendered.append(f"<li>{_inline_markdown(value)}</li>")
             continue
 
         close_list()
@@ -184,6 +237,7 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
     frameworks = resolution.get("frameworks", {})
     if not frameworks:
         return '<p class="empty">No supported framework or registration declarations detected.</p>'
+    symbol_names = {symbol.id: symbol.qualified_name for symbol in model.symbols}
     cards = []
     for framework, summary in frameworks.items():
         relationships = sorted(
@@ -205,33 +259,79 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
         )
         examples = []
         for item in relationships[:3]:
-            evidence = item.evidence[0] if item.evidence else None
-            location = f"{evidence.path}:{evidence.line}" if evidence and evidence.path else "location unavailable"
+            metadata = item.framework_metadata
+            route = metadata.get("route")
+            methods = metadata.get("http_methods", [])
+            route_summary = ""
+            if route is not None:
+                if isinstance(methods, (list, tuple)):
+                    method_names = ", ".join(str(method) for method in methods)
+                else:
+                    method_names = str(methods) if methods else ""
+                route_summary = f"{method_names} {route or '(empty path)'}".strip()
+            source = _relationship_endpoint(item.source_id, symbol_names)
+            target = _relationship_endpoint(item.target_id, symbol_names)
+            location_rows = "".join(
+                '<li><code>' + _escape(
+                    f"{evidence.path}:{evidence.line}" if evidence.path else "location unavailable"
+                ) + '</code>'
+                + (f'<p>{_escape(evidence.extract)}</p>' if evidence.extract else "")
+                + '</li>'
+                for evidence in item.evidence
+            ) or "<li>Location unavailable.</li>"
+            facts = []
+            for key in ("declaration_kind", "receiver", "token", "resolver_id"):
+                value = metadata.get(key)
+                if value:
+                    facts.append(f"{key.replace('_', ' ').capitalize()}: {value}")
+            status = str(metadata.get("resolution_status", "resolved"))
+            receiver_status = metadata.get("receiver_resolution_status")
+            if receiver_status:
+                status += f"; receiver {receiver_status}"
+            confidence = f"{item.confidence:.0%}"
             examples.append(
-                f"<li><strong>{_escape(item.relationship_type)}</strong>: "
-                f"{_escape(item.source_id)} → {_escape(item.target_id)} "
-                f"({_escape(location)})</li>"
+                '<li class="relationship-example"><article>'
+                f'<h4>{_escape(_relationship_label(item.relationship_type))}</h4>'
+                + (f'<p><strong>Route:</strong> <code>{_escape(route_summary)}</code></p>' if route is not None else
+                   f'<p><strong>Connection:</strong> {_escape(source)} → {_escape(target)}</p>')
+                + f'<details><summary>Source, resolution, and declaration details</summary>'
+                + f'<p><strong>Source symbol:</strong> <code>{_escape(item.source_id)}</code></p>'
+                + f'<p><strong>Target symbol:</strong> <code>{_escape(item.target_id)}</code></p>'
+                + f'<p><strong>Status:</strong> {_escape(status)}; '
+                + f'{"observed declaration" if item.direct_observation else "inferred"}; '
+                + f'confidence {_escape(confidence)} (heuristic)</p>'
+                + ("<ul>" + "".join(f"<li>{_escape(fact)}</li>" for fact in facts) + "</ul>" if facts else "")
+                + "<p><strong>Source locations:</strong></p><ul>" + location_rows + "</ul>"
+                + "</details></article></li>"
             )
+        scope = format_evidence_scope(evidence_scope_counts(relationships)) if relationships else ""
         cards.append(
-            "<article>"
-            f"<h3>{_escape(framework.title())} — {_escape(summary.get('relationship_count', 0))} relationships</h3>"
-            + (f"<p>Evidence scope: {_escape(format_evidence_scope(evidence_scope_counts(relationships)))}</p>"
-               if relationships else "")
-            + f"<p>Signals: {_escape(', '.join(summary.get('detection_signals', [])) or 'static convention')}</p>"
-            f"<p>Unresolved: {_escape(summary.get('unresolved_count', 0))}</p>"
-            f"<p>Ambiguous: {_escape(summary.get('ambiguous_count', 0))}</p>"
-            f"<p>Partial: {_escape(summary.get('partial_count', 0))}</p>"
-            + ("<ul>" + "".join(examples) + "</ul>" if examples else
+            '<details class="framework-card"><summary><strong>'
+            + _escape(_framework_label(framework)) + "</strong><span>"
+            + f'{_escape(summary.get("relationship_count", 0))} relationships'
+            + (f" · Evidence scope: {_escape(scope)}" if scope else "")
+            + "</span></summary><div class=\"framework-card-content\">"
+            + '<details class="framework-diagnostics"><summary>Detection and resolution details</summary><ul>'
+            + f'<li>Signals: {_escape(", ".join(summary.get("detection_signals", [])) or "static convention")}</li>'
+            + f'<li>Unresolved: {_escape(summary.get("unresolved_count", 0))}</li>'
+            + f'<li>Ambiguous: {_escape(summary.get("ambiguous_count", 0))}</li>'
+            + f'<li>Partial: {_escape(summary.get("partial_count", 0))}</li></ul></details>'
+            + ("<ol class=\"relationship-examples\">" + "".join(examples) + "</ol>" if examples else
                '<p class="empty">Signals detected; no supported declarations found.</p>')
-            + "</article>"
+            + "</div></details>"
         )
     if resolution.get("detected_conventions"):
         cards.append(
-            "<p>Detected conventions: "
-            + _escape(", ".join(resolution["detected_conventions"])) + ".</p>"
+            '<p class="conventions"><strong>Detected conventions:</strong> '
+            + _escape(", ".join(
+                _framework_label(name) for name in resolution["detected_conventions"]
+            )) + ".</p>"
         )
+    relationship_count = sum(summary.get("relationship_count", 0) for summary in frameworks.values())
     return (
-        "<div>" + "".join(cards)
+        f'<p class="section-intro">{relationship_count} relationships across {len(frameworks)} groups. '
+        'Each group shows up to three examples; expand an example for source identifiers, resolution status, and source locations.</p>'
+        '<div class="framework-list">' + "".join(cards)
         + '<p><a href="knowledge_hub.html#framework-relationships">Explore framework relationship evidence in the Knowledge Hub</a></p>'
         + "</div>"
     )
@@ -261,7 +361,7 @@ def render_dashboard_html(
         f'<span class="step-number">{_escape(step["step"])}</span>'
         "<div>"
         f"<h3>{_escape(step['title'])}</h3>"
-        f"<p>{_escape(step['detail'])}</p>"
+        f"<p>{_inline_markdown(step['detail'])}</p>"
         "</div></article>"
         for step in insights.learning_path
     )
@@ -306,6 +406,30 @@ def render_dashboard_html(
     .step-card {{ display: flex; gap: .9rem; padding: 1rem 0; border-top: 1px solid var(--line); }}
     .step-number {{ display: grid; flex: 0 0 2rem; height: 2rem; place-items: center; border-radius: 50%; background: var(--accent); color: white; font-weight: 700; }}
     .step-card p {{ margin: 0; color: var(--muted); }}
+    .metric-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .75rem; margin: 1rem 0; }}
+    .metric-card {{ padding: .8rem; background: var(--wash); border: 1px solid var(--line); border-radius: .6rem; }}
+    .metric-card span {{ display: block; color: var(--muted); font-size: .85rem; }}
+    .metric-card strong {{ display: block; margin-top: .2rem; font-size: 1.35rem; }}
+    .call-graph-details {{ margin-top: 1rem; }}
+    .summary-content li {{ margin: .5rem 0; line-height: 1.55; }}
+    .summary-evidence {{ margin-top: .35rem; }}
+    .summary-evidence summary {{ padding: .3rem 0; font-size: .9rem; }}
+    .framework-list {{ display: grid; gap: .75rem; }}
+    .framework-card {{ padding: .9rem 1rem; border: 1px solid var(--line); border-radius: .6rem; }}
+    .framework-card > summary {{ display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; }}
+    .framework-card > summary strong {{ color: var(--ink); }}
+    .framework-card > summary span {{ color: var(--muted); font-size: .9rem; font-weight: 400; }}
+    .framework-card-content {{ padding-top: .4rem; }}
+    .framework-diagnostics {{ margin: .5rem 0; }}
+    .framework-diagnostics summary, .relationship-example details summary {{ padding: .45rem 0; }}
+    .relationship-examples {{ padding-left: 1.4rem; }}
+    .relationship-example {{ margin: .75rem 0; }}
+    .relationship-example article {{ padding: .5rem .75rem; background: var(--wash); border-radius: .5rem; }}
+    .relationship-example h4 {{ margin: .1rem 0 .4rem; }}
+    .relationship-example p {{ margin: .3rem 0; }}
+    .relationship-example details {{ margin-top: .4rem; }}
+    .relationship-example details ul {{ margin: .2rem 0; }}
+    .section-intro {{ color: var(--muted); }}
     .empty {{ color: var(--muted); font-style: italic; }}
     .diagram-card {{ margin: 1rem 0; padding: 1rem; border: 1px solid var(--line); border-radius: .6rem; }}
     .diagram-card h3 {{ margin: 0; }}
@@ -377,12 +501,20 @@ def render_dashboard_html(
   <main>
     <section id="overview">
       <h2>Repository Overview</h2>
-      <p class="overview">{_escape(overview)}</p>
+      <p class="overview">{_inline_markdown(overview)}</p>
       <div id="call-graph">
         <h3>Static Call Discovery</h3>
-        <p>Lexical calls are not evidence of runtime execution or reachability.</p>
+        <p class="section-intro">Static call discovery helps explore possible connections between local symbols. These calls are not evidence of runtime execution or reachability.</p>
         <p>Fan-in and fan-out count distinct resolved neighbors; unresolved calls have no target.</p>
-        <ul>
+        <div class="metric-grid" aria-label="Call graph summary">
+          <div class="metric-card"><span>Symbols in catalog</span><strong>{call_graph_analysis["total_nodes"]}</strong></div>
+          <div class="metric-card"><span>Call sites with a resolved target</span><strong>{resolved_calls} / {total_calls}</strong></div>
+          <div class="metric-card"><span>Resolved call rate</span><strong>{call_graph_analysis["resolution_rate"]:.1%}</strong></div>
+          <div class="metric-card"><span>Average resolution confidence</span><strong>{average_confidence:.2f}</strong></div>
+        </div>
+        <details class="call-graph-details">
+          <summary>Detailed connectivity and symbol rankings</summary>
+          <ul>
           <li>Total nodes: {call_graph_analysis["total_nodes"]}</li>
           <li>Total call edges: {total_calls}</li>
           <li>Resolved call edges: {resolved_calls}</li>
@@ -394,11 +526,12 @@ def render_dashboard_html(
           <li>Leaf symbols: {call_graph_analysis["leaf_symbol_count"]}</li>
           <li>Resolved dependency coverage: {call_graph_analysis["resolved_dependency_coverage"]:.1%}</li>
           <li>Largest weakly connected component coverage: {call_graph_analysis["largest_component_coverage"]:.1%}</li>
-        </ul>
-        <h3>Top Fan-In Symbols</h3>
-        {_render_call_ranking(call_graph_analysis["top_fan_in"])}
-        <h3>Top Fan-Out Symbols</h3>
-        {_render_call_ranking(call_graph_analysis["top_fan_out"])}
+          </ul>
+          <h3>Top Fan-In Symbols</h3>
+          {_render_call_ranking(call_graph_analysis["top_fan_in"])}
+          <h3>Top Fan-Out Symbols</h3>
+          {_render_call_ranking(call_graph_analysis["top_fan_out"])}
+        </details>
         <p><a href="call_graph_analysis.json">View call graph analysis</a></p>
         <p><a href="resolution_gap_report.json">View resolution gaps</a> ·
         <a href="model_relationships.json">View model field references</a></p>
