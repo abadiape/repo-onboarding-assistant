@@ -1,3 +1,7 @@
+import json
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -445,6 +449,78 @@ def test_architecture_view_explains_how_to_read_and_links_to_sections():
     assert 'id="arch-entry-points"' in architecture
     assert 'href="#arch-learning-path"' in architecture
     assert 'href="#framework-relationships"' in architecture
+
+
+def test_architecture_jump_links_select_their_view_and_scroll_to_target():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to exercise the generated navigation script")
+
+    html = render_knowledge_hub_html(_framework_hub({}))
+    jump_links = html.split('<div class="section-jump"', 1)[1].split("</div>", 1)[0]
+    anchors = re.findall(r'href="#([^"]+)"', jump_links)
+    assert anchors
+    for anchor in anchors:
+        assert f'id="{anchor}"' in html
+
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    harness = """
+const vm = require("node:vm");
+const { script, anchors } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+function run(initialHash) {
+  const sections = ["overview", "architecture", "learning-path"].map(id => ({
+    id, hidden: false, closest: () => sections.find(section => section.id === id)
+  }));
+  const links = sections.map(section => ({
+    hash: "#" + section.id,
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; }
+  }));
+  let scrolled = null;
+  const targets = Object.fromEntries(anchors.map(id => [id, {
+    closest: () => sections[1],
+    scrollIntoView: () => { scrolled = id; }
+  }]));
+  const handlers = {};
+  const location = {hash: initialHash};
+  const document = {
+    querySelectorAll(selector) {
+      if (selector === "main > section") return sections;
+      if (selector === "nav a") return links;
+      return [];
+    },
+    querySelector() { return null; },
+    getElementById(id) { return sections.find(section => section.id === id) || targets[id] || null; }
+  };
+  vm.runInNewContext(script, {document, location, window: {
+    addEventListener(name, handler) { handlers[name] = handler; }
+  }});
+  return {sections, links, location, handlers, getScrolled: () => scrolled};
+}
+function check(state, selected, scrolled) {
+  const visible = state.sections.filter(section => !section.hidden).map(section => section.id);
+  if (visible.join() !== selected || state.getScrolled() !== scrolled ||
+      state.links.find(link => link["aria-current"] === "page")?.hash !== "#" + selected) {
+    throw new Error(JSON.stringify({visible, scrolled: state.getScrolled(), selected}));
+  }
+}
+for (const anchor of anchors) {
+  const state = run("#architecture");
+  state.location.hash = "#" + anchor;
+  state.handlers.hashchange();
+  check(state, "architecture", anchor);
+  check(run("#" + anchor), "architecture", anchor);
+}
+check(run("#read-files"), "learning-path", null);
+check(run("#missing"), "overview", null);
+"""
+    result = subprocess.run(
+        [node, "-e", harness],
+        input=json.dumps({"script": script, "anchors": anchors}),
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_api_routes_group_methods_without_dropping_duplicate_declarations():

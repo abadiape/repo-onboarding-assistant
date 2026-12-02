@@ -114,12 +114,15 @@
     const hash = location.hash.slice(1);
     const requested = hash === "analysis-overview" ? "overview" : hash === "read-files" ? "learning-path" : hash === "start-here" ? "learning-path" : hash === "important-findings" ? "workflows" : hash === "capabilities" ? "core-concepts" : hash;
     if (hash === "analysis-overview") document.querySelector("#overview > details").open = true;
-    const selected = sections.some(section => section.id === requested) ? requested : "overview";
+    const target = document.getElementById(requested);
+    const owner = target && target.closest("main > section");
+    const selected = owner ? owner.id : "overview";
     sections.forEach(section => { section.hidden = section.id !== selected; });
     navLinks.forEach(link => {
       if (link.hash === "#" + selected) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
     });
+    if (owner && target !== owner) target.scrollIntoView();
   }
   window.addEventListener("hashchange", showView);
   showView();
