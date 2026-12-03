@@ -5,6 +5,7 @@ from collections import Counter
 from pathlib import PurePosixPath
 from typing import Any
 
+from analyzers.constants import TOP_K_MEDIUM
 from analyzers.repository_relevance import classify_path
 from models.onboarding_narrative import (
     LearningStage, OnboardingCandidate, OnboardingNarrative, RankedInsight,
@@ -154,7 +155,7 @@ def generate_onboarding_narrative(
         kind: [item for item in ranked if item.type == kind]
         for kind in ("workflow", "capability", "finding", "flow", "entry_point", "artifact")
     }
-    components = rank_candidates(_component_candidates(inventory))[:10]
+    components = rank_candidates(_component_candidates(inventory))[:TOP_K_MEDIUM]
     # Present different kinds of evidence before filling the remaining slots by score.
     starts = []
     for kind in ("workflow", "capability", "finding"):

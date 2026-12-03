@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import json
 
-from analyzers.architecture_scoring import _significance_label
+from analyzers.architecture_scoring import significance_label
 from artifacts.architecture_diagrams import _diagram_relationships
 from models.architecture_model import ArchitectureModel
 
 
 def render_architecture_summary_markdown(model: ArchitectureModel) -> str:
     components_by_id = {component.id: component for component in model.components}
-    high = [component for component in model.components if _significance_label(component) == "High"]
+    high = [component for component in model.components if significance_label(component) == "High"]
     central = high[:6]
     if not central:
         central = model.components[:min(3, len(model.components))]
@@ -59,7 +59,7 @@ def render_architecture_summary_markdown(model: ArchitectureModel) -> str:
         )[:4]
         lines.append(
             f"- **{component.name}** — {component.description} "
-            f"(significance: {_significance_label(component)}; confidence: {component.confidence:.0%}). "
+            f"(significance: {significance_label(component)}; confidence: {component.confidence:.0%}). "
             f"Evidence: {', '.join(f'`{path}`' for path in priority_evidence)}."
         )
     if not model.components:
@@ -75,7 +75,7 @@ def render_architecture_summary_markdown(model: ArchitectureModel) -> str:
             "", "## Supporting Subsystems", "",
             "Other detected components include "
             + ", ".join(
-                f"**{component.name}** ({_significance_label(component)} significance, "
+                f"**{component.name}** ({significance_label(component)} significance, "
                 f"{component.confidence:.0%} confidence)"
                 for component in supporting[:8]
             )

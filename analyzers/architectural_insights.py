@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from analyzers.constants import TOP_K_LARGE, TOP_K_WIDE
 from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex
 from analyzers.repository_relevance import classify_path
 from models.architecture_model import ArchitectureModel
@@ -285,7 +286,7 @@ def _entry_points(
         for path in architecture.public_api_entry_points:
             exported = [symbols[item] for item in sorted(export_targets) if item in symbols and symbols[item].path == path]
             if exported:
-                for symbol in exported[:12]:
+                for symbol in exported[:TOP_K_WIDE]:
                     add("Public API", symbol, path, evidence="package export relationship")
             else:
                 module = next(
@@ -369,7 +370,7 @@ def _hotspots(
                 f"significance ({component.significance:.2f}); {component.description}"
             ),
         })
-    return hotspots[:20]
+    return hotspots[:TOP_K_LARGE]
 
 
 def _role(symbol: Symbol) -> str:

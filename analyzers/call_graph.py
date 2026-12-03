@@ -8,6 +8,7 @@ from heapq import nsmallest
 from pathlib import Path
 from typing import TypedDict
 
+from analyzers.constants import TOP_K_MEDIUM
 from models.models import RepositoryModel
 from models.symbols import CallEdge, Symbol
 
@@ -238,6 +239,6 @@ class CallGraphIndex:
             "resolved_dependency_coverage": len(participating) / node_count if node_count else 0.0,
             "reachable_symbol_count": len(fan_in),
             "reachable_symbol_coverage": len(fan_in) / node_count if node_count else 0.0,
-            "largest_connected_components": components[:10],
+            "largest_connected_components": components[:TOP_K_MEDIUM],
             "largest_component_coverage": components[0] / node_count if components and node_count else 0.0,
         }

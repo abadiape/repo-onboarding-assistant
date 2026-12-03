@@ -1,19 +1,16 @@
 """Self-contained HTML dashboard rendering from onboarding model artifacts."""
 from __future__ import annotations
 
-import html
 import re
 
 from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex, RankedSymbol
 from analyzers.onboarding_analyzer import OnboardingInsights
 from analyzers.repository_relevance import aggregate_dependencies, relevant_model
+from artifacts.escaping import escape_html as _escape
 from artifacts.knowledge_hub_data import evidence_scope_counts, format_evidence_scope
+from artifacts.labels import framework_label, relationship_label
 from models.architecture_model import ArchitectureModel
 from models.models import RepositoryModel
-
-
-def _escape(value: object) -> str:
-    return html.escape(str(value), quote=True)
 
 
 def _inline_markdown(value: str) -> str:
@@ -26,30 +23,6 @@ def _inline_markdown(value: str) -> str:
         return f"<strong>{token[2:-2]}</strong>"
 
     return re.sub(r"`[^`]+`|\*\*[^*\n]+\*\*", render, escaped)
-
-
-def _framework_label(name: str) -> str:
-    labels = {"fastapi": "FastAPI", "pytest": "pytest"}
-    return labels.get(name.casefold(), name.replace("_", " ").replace("-", " ").title())
-
-
-def _relationship_label(relationship_type: str) -> str:
-    labels = {
-        "BINDS_IMPLEMENTATION": "Implementation binding",
-        "CONFIGURES_URLCONF": "URL configuration",
-        "DECLARES_ROUTE": "Route declaration",
-        "DEPENDS_ON_PROVIDER": "Provider dependency",
-        "HANDLES_ROUTE": "Route handler",
-        "INCLUDES_ROUTER": "Router inclusion",
-        "PARAMETRIZES_TEST": "Parameterized test",
-        "REGISTERS": "Component registration",
-        "REGISTERS_COMPONENT": "Component registration",
-        "USES_FIXTURE": "Fixture use",
-    }
-    return labels.get(
-        relationship_type,
-        relationship_type.replace("_", " ").lower().capitalize(),
-    )
 
 
 def _relationship_endpoint(value: str, symbol_names: dict[str, str]) -> str:
@@ -239,7 +212,7 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
         conventions = resolution.get("detected_conventions", [])
         return (
             '<p class="conventions"><strong>Detected conventions:</strong> '
-            + _escape(", ".join(_framework_label(name) for name in conventions)) + ".</p>"
+            + _escape(", ".join(framework_label(name) for name in conventions)) + ".</p>"
         ) if conventions else ""
     symbol_names = {symbol.id: symbol.qualified_name for symbol in model.symbols}
     cards = []
@@ -295,7 +268,7 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
             confidence = f"{item.confidence:.0%}"
             examples.append(
                 '<li class="relationship-example"><article>'
-                f'<h4>{_escape(_relationship_label(item.relationship_type))}</h4>'
+                f'<h4>{_escape(relationship_label(item.relationship_type))}</h4>'
                 + (f'<p><strong>Route:</strong> <code>{_escape(route_summary)}</code></p>' if route is not None else
                    f'<p><strong>Connection:</strong> {_escape(source)} → {_escape(target)}</p>')
                 + f'<details><summary>Source, resolution, and declaration details</summary>'
@@ -311,7 +284,7 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
         scope = format_evidence_scope(evidence_scope_counts(relationships)) if relationships else ""
         cards.append(
             '<details class="framework-card"><summary><strong>'
-            + _escape(_framework_label(framework)) + "</strong><span>"
+            + _escape(framework_label(framework)) + "</strong><span>"
             + f'{_escape(summary.get("relationship_count", 0))} relationships'
             + (f" · Evidence scope: {_escape(scope)}" if scope else "")
             + "</span></summary><div class=\"framework-card-content\">"
@@ -328,7 +301,7 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
         cards.append(
             '<p class="conventions"><strong>Detected conventions:</strong> '
             + _escape(", ".join(
-                _framework_label(name) for name in resolution["detected_conventions"]
+                framework_label(name) for name in resolution["detected_conventions"]
             )) + ".</p>"
         )
     relationship_count = sum(summary.get("relationship_count", 0) for summary in frameworks.values())

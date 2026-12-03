@@ -5,23 +5,23 @@ import re
 from pathlib import Path
 
 from analyzers.architecture_components import (
-    _alias_pattern,
-    _component_aliases,
-    _source_owner,
-    _target_component,
+    alias_pattern,
+    component_aliases,
+    source_owner,
+    target_component,
 )
-from analyzers.architecture_concepts import _concept_for, _framework_key
+from analyzers.architecture_concepts import concept_for, framework_key
 from analyzers.architecture_evidence import (
-    _DOC_EXTENSIONS,
-    _is_config_file,
-    _parts,
-    _public_imports,
+    DOC_EXTENSIONS,
+    is_config_file,
+    normalized_parts,
+    public_imports,
 )
 from models.architecture_model import ArchitectureComponent, ArchitectureRelationship
 from models.models import RepositoryModel
 
 
-def _rank_components(
+def rank_components(
     model: RepositoryModel,
     components: list[ArchitectureComponent],
     relationships: list[ArchitectureRelationship],
@@ -38,9 +38,9 @@ def _rank_components(
         if evidence not in group and len(group) < 3:
             group.append(evidence)
 
-    framework = _framework_key(model)
+    framework = framework_key(model)
     aliases = {
-        component.id: [re.compile(_alias_pattern(alias), re.IGNORECASE) for alias in _component_aliases(component)]
+        component.id: [re.compile(alias_pattern(alias), re.IGNORECASE) for alias in component_aliases(component)]
         for component in components
     }
     for component in components:
@@ -50,8 +50,8 @@ def _rank_components(
             if path in entry_points:
                 add(component, "entry_point", f"{path} (entry point)")
         concepts = (
-            _concept_for(part, framework, False)
-            for path in component.locations for part in _parts(path)
+            concept_for(part, framework, False)
+            for path in component.locations for part in normalized_parts(path)
         )
         if framework and any(concept and concept[0] == component.name for concept in concepts):
             add(component, "framework", f"{framework} framework convention")
@@ -62,7 +62,7 @@ def _rank_components(
         if relation.relationship_type == "HANDLES_ROUTE":
             handler = symbols.get(relation.source_id)
             if handler and handler.path in source_paths:
-                component = _source_owner(handler.path, components)
+                component = source_owner(handler.path, components)
                 if component:
                     for evidence in relation.evidence:
                         if evidence.path in source_paths:
@@ -81,7 +81,7 @@ def _rank_components(
         target = symbols.get(relation.target_id)
         if target is None or target.path not in source_paths:
             continue
-        component = _source_owner(target.path, components)
+        component = source_owner(target.path, components)
         if component:
             for evidence in relation.evidence:
                 if evidence.path not in source_paths:
@@ -91,14 +91,14 @@ def _rank_components(
     for path, content in files.items():
         name = Path(path).name.lower()
         if kinds.get(path) == "source":
-            for number, import_path in _public_imports(path, content):
-                target = _target_component(import_path, path, components, source_paths)
+            for number, import_path in public_imports(path, content):
+                target = target_component(import_path, path, components, source_paths)
                 if target:
                     add(target, "public_api", f"{path}:{number} (public API export)")
             continue
         is_readme = name.startswith("readme")
-        is_doc = Path(path).suffix.lower() in _DOC_EXTENSIONS
-        is_config = _is_config_file(Path(path), kinds.get(path, ""))
+        is_doc = Path(path).suffix.lower() in DOC_EXTENSIONS
+        is_config = is_config_file(Path(path), kinds.get(path, ""))
         if not (is_doc or is_config):
             continue
         lead = is_readme and len(Path(path).parts) == 1
@@ -144,7 +144,7 @@ def _rank_components(
     components.sort(key=lambda component: (-component.relevance, -component.confidence, component.name))
 
 
-def _score_significance(
+def score_significance(
     components: list[ArchitectureComponent],
     relationships: list[ArchitectureRelationship],
     flows: list[dict],
@@ -174,7 +174,7 @@ def _score_significance(
     components.sort(key=lambda component: (-component.significance, -component.confidence, component.name))
 
 
-def _significance_label(component: ArchitectureComponent) -> str:
+def significance_label(component: ArchitectureComponent) -> str:
     if component.significance >= 0.55:
         return "High"
     if component.significance >= 0.20:

@@ -1,6 +1,7 @@
 """Narrative workflows."""
 from __future__ import annotations
 
+from analyzers.constants import TOP_K
 from models.business_insights import BusinessInsights, DomainImpact
 from models.business_narrative import DomainInteraction, NarrativeWorkflow
 
@@ -149,4 +150,4 @@ def _first_week_plan(
             ("Trace a small behavior from its entry point to its outcome, run the "
             "documented tests, and confirm any assumptions with a maintainer."),
         ))
-    return days[:5]
+    return days[:TOP_K]

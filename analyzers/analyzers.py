@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
+from analyzers.scan_io import read_text_cached
 from models.models import RepositoryModel
 
 
@@ -49,12 +50,7 @@ def _read_manifest_text(model: RepositoryModel, names: set[str]) -> str:
     for item in model.files:
         if item.path.rsplit("/", 1)[-1].lower() not in names:
             continue
-        try:
-            text.append((Path(model.root_path) / item.path).read_text(
-                encoding="utf-8", errors="replace"
-            )[:200_000].lower())
-        except OSError:
-            continue
+        text.append(read_text_cached(Path(model.root_path) / item.path).lower())
     return "\n".join(text)
 
 

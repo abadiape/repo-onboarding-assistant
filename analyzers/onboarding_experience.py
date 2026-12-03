@@ -5,6 +5,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from analyzers.constants import TOKEN_PREFIX_CHARS, TOP_K, TOP_K_WIDE
 from analyzers.architectural_insights import ArchitecturalInsights
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import local_import_paths
@@ -217,7 +218,7 @@ def generate_onboarding_experience(
                 ))
                 domain_count += 1
     concepts = []
-    for capability in ranked_capabilities[:5]:
+    for capability in ranked_capabilities[:TOP_K]:
         name = capability["name"]
         description = capability.get("description", "").strip()
         concepts.append(CoreConcept(
@@ -227,7 +228,7 @@ def generate_onboarding_experience(
         ))
         source_paths = set(capability.get("source_modules", []))
         candidate_order = {item.name: index for index, item in enumerate(candidates)}
-        tokens = [word[:5] for word in re.findall(r"[a-z]+", name.lower()) if len(word) >= 4]
+        tokens = [word[:TOKEN_PREFIX_CHARS] for word in re.findall(r"[a-z]+", name.lower()) if len(word) >= 4]
         possible = [
             path for path in source_paths & available
             if path not in {item.path for item in files}
@@ -249,7 +250,7 @@ def generate_onboarding_experience(
         dependencies = list(dict.fromkeys(
             architectural_insights.dependency_overview.get("data_stores", [])
             + architectural_insights.dependency_overview.get("external_dependencies", [])
-        ))[:5]
+        ))[:TOP_K]
         if dependencies:
             steps.append(LearningStep(
                 "Review persistence and integrations",
@@ -291,7 +292,7 @@ def generate_onboarding_experience(
     return OnboardingExperience(
         overview,
         StartHereGuide(recommendations, "Begin with the purpose and main workflow before exploring supporting details."),
-        concepts, steps, files, deferred[:12], selected_findings,
+        concepts, steps, files, deferred[:TOP_K_WIDE], selected_findings,
     )
 
 

@@ -4,11 +4,11 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from analyzers.architecture_concepts import _framework
+from analyzers.constants import ENTRY_POINTS_LIMIT, IGNORED_AREAS
+from analyzers.architecture_concepts import detect_framework
 from analyzers.architecture_evidence import (
-    _IGNORED_AREAS,
-    _parts,
-    _public_imports,
+    normalized_parts,
+    public_imports,
 )
 from analyzers.repository_relevance import RepositoryRelevance
 from models.architecture_model import (
@@ -18,7 +18,7 @@ from models.architecture_model import (
 from models.models import RepositoryModel
 
 
-def _subsystems(components: list[ArchitectureComponent]) -> list[ArchitectureSubsystem]:
+def derive_subsystems(components: list[ArchitectureComponent]) -> list[ArchitectureSubsystem]:
     groups: dict[str, list[str]] = {}
     subsystem_by_component = {
         "API Layer": "Presentation",
@@ -88,7 +88,7 @@ def _subsystems(components: list[ArchitectureComponent]) -> list[ArchitectureSub
     ]
 
 
-def _layers(components: list[ArchitectureComponent]) -> list[ArchitectureSubsystem]:
+def derive_layers(components: list[ArchitectureComponent]) -> list[ArchitectureSubsystem]:
     layer_types = {
         "interface": "Presentation Layer", "routing": "Presentation Layer",
         "presentation": "Presentation Layer",
@@ -127,11 +127,11 @@ def _layers(components: list[ArchitectureComponent]) -> list[ArchitectureSubsyst
     ]
 
 
-def _system_description(
+def system_description(
     model: RepositoryModel, files: dict[str, str],
     components: list[ArchitectureComponent], relevance: RepositoryRelevance,
 ) -> str:
-    if _framework(model, "magento"):
+    if detect_framework(model, "magento"):
         areas = relevance.areas
         modules = [area for area in areas if area.kind == "custom module"]
         themes = [area for area in areas if area.kind == "theme"]
@@ -192,15 +192,15 @@ def _system_description(
 
 
 
-def _entry_points(
+def find_entry_points(
     model: RepositoryModel, source_text: str, files: dict[str, str] | None = None
 ) -> list[str]:
     def usable(path: str) -> bool:
-        return not set(_parts(path)) & _IGNORED_AREAS
+        return not set(normalized_parts(path)) & IGNORED_AREAS
 
     entries = [path for path in model.entry_points if usable(path)]
     known = {Path(file.path).as_posix() for file in model.files if usable(file.path)}
-    if _framework(model, "magento"):
+    if detect_framework(model, "magento"):
         entries.extend(path for path in ("pub/index.php", "bin/magento", "index.php") if path in known and path not in entries)
     for path in sorted(known):
         if Path(path).name.lower() in {
@@ -214,9 +214,9 @@ def _entry_points(
     if not entries:
         public_modules = [
             path for path, content in (files or {}).items()
-            if _public_imports(path, content)
+            if public_imports(path, content)
         ]
         if public_modules:
             depth = min(len(Path(path).parts) for path in public_modules)
             entries.extend(sorted(path for path in public_modules if len(Path(path).parts) == depth))
-    return entries[:15]
+    return entries[:ENTRY_POINTS_LIMIT]

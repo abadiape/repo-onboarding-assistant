@@ -1,6 +1,7 @@
 """End-to-end test: run_onboarding produces artifacts + valid SkillResult."""
 import json
 import re
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -320,6 +321,7 @@ def test_cli_entrypoint_after_reorganization(tmp_path, module):
     completed = subprocess.run(
         [sys.executable, *entrypoint, str(repo), "--output-dir", str(out)],
         cwd=root if module else tmp_path,
+        env={**os.environ, "PYTHONPATH": str(root)},
         capture_output=True,
         text=True,
         check=True,
@@ -339,7 +341,8 @@ def test_skill_entrypoint_loads_by_file_path(tmp_path):
         "spec.loader.exec_module(module); "
         "assert callable(module.run_onboarding)"
     )
-    subprocess.run([sys.executable, "-c", code, str(entrypoint)], cwd=tmp_path, check=True)
+    env = {**os.environ, "PYTHONPATH": str(entrypoint.parent.parent)}
+    subprocess.run([sys.executable, "-c", code, str(entrypoint)], cwd=tmp_path, check=True, env=env)
 
 
 def test_run_onboarding_end_to_end(tmp_path):

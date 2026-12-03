@@ -69,18 +69,18 @@ _CONCEPTS = {
 }
 
 
-def _framework(model: RepositoryModel, name: str) -> bool:
+def detect_framework(model: RepositoryModel, name: str) -> bool:
     return any(name in framework.lower() for framework in model.frameworks)
 
 
-def _system_type(model: RepositoryModel, text: str, entry_points: list[str]) -> str:
-    if _framework(model, "react") or _framework(model, "next") or _framework(model, "vue"):
+def classify_system_type(model: RepositoryModel, text: str, entry_points: list[str]) -> str:
+    if detect_framework(model, "react") or detect_framework(model, "next") or detect_framework(model, "vue"):
         return "Web application"
     if "microservice" in text:
         return "Microservice"
     if re.search(r"\b(?:is|as)\s+a\s+(?:library|framework|package)\b", text):
         return "Library or framework"
-    if any(_framework(model, key) for key in ("laravel", "nestjs", "fastapi", "django", "express", "spring", "magento")):
+    if any(detect_framework(model, key) for key in ("laravel", "nestjs", "fastapi", "django", "express", "spring", "magento")):
         return "Backend application"
     if re.search(r"\b(?:python3?|node)\s+[\w./-]+\.(?:py|js|mjs)\b", text) or any(
         Path(path).name.lower() in {"cli.py", "manage.py", "artisan"} for path in entry_points
@@ -93,16 +93,16 @@ def _system_type(model: RepositoryModel, text: str, entry_points: list[str]) -> 
     return "Application"
 
 
-def _framework_key(model: RepositoryModel) -> str | None:
+def framework_key(model: RepositoryModel) -> str | None:
     for key in ("magento", "laravel", "nestjs"):
-        if _framework(model, key):
+        if detect_framework(model, key):
             return key
-    if _framework(model, "react") or _framework(model, "next"):
+    if detect_framework(model, "react") or detect_framework(model, "next"):
         return "react"
     return None
 
 
-def _concept_for(
+def concept_for(
     folder: str, framework: str | None, runtime_layout: bool
 ) -> tuple[str, str, str, str] | None:
     if framework == "magento":
@@ -167,7 +167,7 @@ def _concept_for(
     return _CONCEPTS.get(folder)
 
 
-def _concept_for_class(class_name: str, framework: str | None = None) -> tuple[str, str, str, str] | None:
+def concept_for_class(class_name: str, framework: str | None = None) -> tuple[str, str, str, str] | None:
     normalized = re.sub(r"[^a-z]", "", class_name.lower())
     special_names = {
         "skillresult": "skill_result",
@@ -201,12 +201,12 @@ def _concept_for_class(class_name: str, framework: str | None = None) -> tuple[s
         ("visualization", "visualization"),
     ):
         if normalized.endswith(suffix):
-            matched = _concept_for(concept, framework, False)
+            matched = concept_for(concept, framework, False)
             return matched if framework == "magento" else matched or _CONCEPTS[concept]
     return None
 
 
-def _concept_for_module(module_stem: str, framework: str | None = None) -> tuple[str, str, str, str] | None:
+def concept_for_module(module_stem: str, framework: str | None = None) -> tuple[str, str, str, str] | None:
     normalized = re.sub(r"[^a-z]", "", module_stem.lower())
     special_names = {
         "skillresult": "skill_result",
@@ -227,6 +227,6 @@ def _concept_for_module(module_stem: str, framework: str | None = None) -> tuple
         "agent", "llm", "tools", "rag", "mcp",
     ):
         if token in tokens:
-            matched = _concept_for(token, framework, False)
+            matched = concept_for(token, framework, False)
             return matched if framework == "magento" else matched or _CONCEPTS.get(token)
     return None

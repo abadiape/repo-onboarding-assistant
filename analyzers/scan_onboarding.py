@@ -5,6 +5,12 @@ import html
 import re
 from pathlib import Path
 
+from analyzers.constants import (
+    ENTRY_POINTS_LIMIT,
+    IMPORTANT_FILES_LIMIT,
+    README_SUMMARY_CHARS,
+    README_SUMMARY_READ_LIMIT,
+)
 from analyzers.scan_io import _read_text
 
 IMPORTANT_FILENAMES = {
@@ -81,7 +87,7 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
         return ""
 
     lines: list[str] = []
-    for line in _read_text(candidates[0], limit=20_000).splitlines():
+    for line in _read_text(candidates[0], limit=README_SUMMARY_READ_LIMIT).splitlines():
         stripped = line.strip()
         if not stripped:
             if lines:
@@ -105,7 +111,7 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
             # Prefer the first readable paragraph; do not combine HTML header,
             # badges, navigation, or logo markup with repository prose.
             continue
-    return " ".join(lines)[:500]
+    return " ".join(lines)[:README_SUMMARY_CHARS]
 
 
 def _collect_ci_cd_files(
@@ -172,7 +178,7 @@ def _collect_important_files(root: Path, files_by_name: dict[str, list[Path]]) -
         return (order.get(base, 10), p)
 
     important = sorted(set(important), key=sort_key)
-    return important[:30]
+    return important[:IMPORTANT_FILES_LIMIT]
 
 
 def _collect_onboarding_docs(
@@ -301,4 +307,4 @@ def _collect_entry_points(root: Path, files_by_name: dict[str, list[Path]]) -> l
                 found.append(str(p.relative_to(root)))
             except ValueError:
                 continue
-    return found[:15]
+    return found[:ENTRY_POINTS_LIMIT]
