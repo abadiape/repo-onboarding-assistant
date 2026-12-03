@@ -17,7 +17,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -238,48 +240,48 @@ def run_onboarding(
 
     summary_path.write_text(summary_md, encoding="utf-8")
     learning_path_path.write_text(learning_md, encoding="utf-8")
+    repo_map_payload = model.to_dict()
     repo_map_path.write_text(
-        json.dumps(model.to_dict(), ensure_ascii=False, indent=2) + "\n",
+        json.dumps(repo_map_payload, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )
-    serialized_model = model.to_dict()
+    serialized_model = repo_map_payload
+    relationships = serialized_model["relationships"]
+    by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    framework_by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    framework_relationships: list[dict[str, Any]] = []
+    unresolved_framework: list[dict[str, Any]] = []
+    partial_framework: list[dict[str, Any]] = []
+    for item in relationships:
+        by_type[item["relationship_type"]].append(item)
+        metadata = item["framework_metadata"]
+        if not metadata.get("framework"):
+            continue
+        framework_relationships.append(item)
+        framework_by_type[item["relationship_type"]].append(item)
+        status = metadata.get("resolution_status")
+        if (
+            item["source_id"].startswith("unresolved:")
+            or item["target_id"].startswith("unresolved:")
+            or status in {"unresolved", "ambiguous"}
+            or metadata.get("receiver_resolution_status") == "ambiguous"
+        ):
+            unresolved_framework.append(item)
+        if status == "partial":
+            partial_framework.append(item)
     repository_knowledge = json.dumps(
         {
             "symbols": serialized_model["symbols"],
-            "relationships": serialized_model["relationships"],
+            "relationships": relationships,
             "framework_resolution": serialized_model["framework_resolution"],
-            "framework_relationships": [
-                item for item in serialized_model["relationships"]
-                if item["framework_metadata"].get("framework")
-            ],
+            "framework_relationships": framework_relationships,
             "framework_relationships_by_type": {
-                kind: [
-                    item for item in serialized_model["relationships"]
-                    if item["framework_metadata"].get("framework")
-                    and item["relationship_type"] == kind
-                ]
-                for kind in sorted({
-                    item["relationship_type"] for item in serialized_model["relationships"]
-                    if item["framework_metadata"].get("framework")
-                })
+                kind: framework_by_type[kind] for kind in sorted(framework_by_type)
             },
-            "unresolved_framework_relationships": [
-                item for item in serialized_model["relationships"]
-                if item["framework_metadata"].get("framework")
-                and (
-                    item["source_id"].startswith("unresolved:")
-                    or item["target_id"].startswith("unresolved:")
-                    or item["framework_metadata"].get("resolution_status") in {"unresolved", "ambiguous"}
-                    or item["framework_metadata"].get("receiver_resolution_status") == "ambiguous"
-                )
-            ],
-            "partial_framework_relationships": [
-                item for item in serialized_model["relationships"]
-                if item["framework_metadata"].get("framework")
-                and item["framework_metadata"].get("resolution_status") == "partial"
-            ],
+            "unresolved_framework_relationships": unresolved_framework,
+            "partial_framework_relationships": partial_framework,
             **{
-                key: [item for item in serialized_model["relationships"] if item["relationship_type"] == kind]
+                key: by_type.get(kind, [])
                 for key, kind in (
                     ("imports", "IMPORTS"), ("inheritance", "INHERITS"),
                     ("implementations", "IMPLEMENTS"), ("decorators", "DECORATES"),
@@ -323,10 +325,7 @@ def run_onboarding(
     model_relationships_path.write_text(
         json.dumps({
             "description": "Static Django model field references; not call graph edges.",
-            "relationships": [
-                item for item in serialized_model["relationships"]
-                if item["relationship_type"] == "MODEL_FIELD_REFERENCE"
-            ],
+            "relationships": by_type.get("MODEL_FIELD_REFERENCE", []),
         }, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
     )

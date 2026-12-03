@@ -20,7 +20,7 @@ from analyzers.scan_files import (
     _collect_repository_files,
     _iter_project_files,
 )
-from analyzers.scan_io import _read_json
+from analyzers.scan_io import ScanContext, _read_json, active_scan_context
 from analyzers.scan_onboarding import CI_CD_PATTERNS as CI_CD_PATTERNS
 from analyzers.scan_onboarding import IMPORTANT_FILENAMES as IMPORTANT_FILENAMES
 from analyzers.scan_onboarding import SETUP_GUIDE_FILENAMES as SETUP_GUIDE_FILENAMES
@@ -64,7 +64,16 @@ def scan_repository(
     if not root.is_dir():
         raise NotADirectoryError(f"Repository path is not a directory: {repo_path}")
 
-    files_by_name: dict[str, list[Path]] = {}
+    context = ScanContext(root=root, max_cache_bytes=MAX_TOTAL_BYTES)
+    with active_scan_context(context):
+        return _scan_with_context(context, analyzers)
+
+
+def _scan_with_context(
+    context: ScanContext, analyzers: Sequence[Analyzer]
+) -> RepositoryModel:
+    root = context.root
+    files_by_name = context.files_by_name
     skipped_symlinks: list[Path] = []
     file_count = 0
     total_bytes = 0
