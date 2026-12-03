@@ -131,12 +131,16 @@ def test_critical_module_names_are_qualified_when_paths_collide():
     ]
 
     html = render_knowledge_hub_html(hub)
-    critical_modules = html.split("<h3>Critical modules</h3>", 1)[1].split("</article>", 1)[0]
+    critical_modules = html.split("<h3>Module candidates</h3>", 1)[1].split("</article>", 1)[0]
 
     assert "<li>Api (Mirasvit/Indexer/Api)</li>" in critical_modules
     assert "<li>Api (Omnipro/Seo/Api)</li>" in critical_modules
     assert "<li>Core (Mirasvit/Core)</li>" in critical_modules
     assert "<li>Core (Omnipro/Core)</li>" in critical_modules
+    assert '<a href="#modules">Module Candidates</a>' in html
+    section = _section(html, "modules")
+    assert "<h2>Module Candidates</h2>" in section
+    assert "No business-domain matches were inferred" in section
 
 
 def test_hub_preserves_inferred_edges_and_escapes_untrusted_names():
@@ -469,11 +473,21 @@ def test_major_component_locations_are_individually_highlighted():
     hub["architecture"]["components"] = [{
         "id": "component", "name": "Component", "description": "Description",
         "locations": ["src/<one>.py", "src/two.py", "src/three.py"],
+    }, {
+        "name": "Components", "description": "UI.", "locations": ["ui/components"],
+    }, {
+        "name": "Other", "description": "Other.", "locations": [],
     }]
     section = _section(render_knowledge_hub_html(hub), "architecture")
-    assert ('<strong>Example locations:</strong> <code>src/&lt;one&gt;.py</code>, '
-            '<code>src/two.py</code>') in section
+    assert ('<ul class="source-location-list">'
+            '<li><code>src/&lt;one&gt;.py</code></li>'
+            '<li><code>src/two.py</code></li></ul>') in section
     assert "src/three.py" not in section
+    components = section.split("<h3>Components</h3>", 1)[1].split("</article>", 1)[0]
+    assert '<p><strong>Example locations:</strong> <code>ui/components</code></p>' in components
+    assert "source-location-list" not in components
+    other = section.split("<h3>Other</h3>", 1)[1].split("</article>", 1)[0]
+    assert "Example locations:" not in other
 
 
 @pytest.mark.parametrize("count", [100, 101, 1000])
@@ -599,6 +613,99 @@ def test_domain_workflow_cards_render_between_capabilities_and_flows():
     assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Flows</h2>")
 
 
+def test_representative_flow_cards_hide_only_identity_matching_suffixes():
+    def flow(path, ids, title="Args Parsing Flow", purpose="Shared parsing."):
+        return {
+            "title": title, "purpose": purpose, "representative_path": path,
+            "activities": [], "family_size": 1,
+            "evidence_paths": [{"steps": [
+                {"symbol": symbol, "symbol_id": identity}
+                for symbol, identity in zip(path, ids)
+            ]}],
+        }
+
+    short = flow(["parse_args", "get_params"], ["parse", "params"])
+    longer = flow(["make_context", "parse_args", "get_params"], ["context", "parse", "params"])
+    different_identity = flow(["parse_args", "get_params"], ["other-parse", "other-params"])
+    different_branch = flow(["parse_args", "make_parser"], ["parse", "parser"])
+    other_purpose = flow(["parse_args", "get_params"], ["parse", "params"], purpose="Different purpose.")
+    hub = _framework_hub({})
+    hub["artifacts"] = ["architectural_flows.json"]
+    hub["architecture"]["architectural_flows"] = [
+        short, different_identity, longer, different_branch, other_purpose,
+    ]
+
+    html = render_knowledge_hub_html(hub)
+    section = _section(html, "capabilities-workflows")
+    assert section.count("<h4>Args Parsing Flow</h4>") == 4
+    assert "make_context" in section and "make_parser" in section
+    assert "Different purpose." in section
+    architecture = _section(html, "architecture")
+    assert architecture.count("<h3>Args Parsing Flow</h3>") == 4
+    assert '<a href="architectural_flows.json"><code>architectural_flows.json</code></a>' in architecture
+
+
+def test_architectural_flows_preserve_different_evidence_summaries():
+    def flow(path, ids, activities, family_size):
+        return {
+            "title": "Flow", "purpose": "Shared parsing.", "representative_path": path,
+            "activities": activities, "family_size": family_size,
+            "evidence_paths": [{"steps": [
+                {"symbol": symbol, "symbol_id": identity}
+                for symbol, identity in zip(path, ids)
+            ]}],
+        }
+
+    hub = _framework_hub({})
+    hub["architecture"]["architectural_flows"] = [
+        flow(["context", "parse"], ["context", "parse"], ["Parse"], 2),
+        flow(["parse"], ["parse"], ["Parse"], 1),
+        flow(["parse"], ["parse"], ["Other"], 2),
+        flow(["parse"], ["parse"], ["Parse"], 2),
+    ]
+    html = render_knowledge_hub_html(hub)
+    architecture = _section(html, "architecture")
+    assert architecture.count("<h3>Flow</h3>") == 3
+    assert "<strong>Evidence:</strong> 1 execution paths" in architecture
+    assert "<strong>Activities:</strong> Other" in architecture
+    assert "Similar summaries are omitted" in architecture
+    assert "architectural_flows.json</code></a>" not in architecture
+
+
+def test_representative_flow_cards_keep_unverified_identities_and_fill_limit():
+    def flow(title, path, evidence):
+        return {
+            "title": title, "purpose": "Shared parsing.", "representative_path": path,
+            "activities": [], "family_size": 1, "evidence_paths": evidence,
+        }
+
+    def evidence(*ids):
+        return {"steps": [
+            {"symbol": symbol, "symbol_id": identity}
+            for symbol, identity in zip(["context", "parse"], ids)
+        ]}
+
+    base = flow("Parsing", ["context", "parse"], [evidence("ctx", "parse")])
+    hub = _framework_hub({})
+    hub["architecture"]["architectural_flows"] = [
+        base, base.copy(), base.copy(), base.copy(), base.copy(),
+        flow("Unverified", ["context", "parse"], [evidence("ctx", None)]),
+        flow("Distinct", ["other"], [{"steps": [{"symbol": "other", "symbol_id": "other"}]}]),
+    ]
+    section = _section(render_knowledge_hub_html(hub), "capabilities-workflows")
+    assert section.count("<h4>Parsing</h4>") == 1
+    assert "<h4>Unverified</h4>" in section
+    assert "<h4>Distinct</h4>" in section
+
+    hub["architecture"]["architectural_flows"] = [
+        base,
+        flow("Parsing", ["context", "parse"], [evidence("ctx", "parse"), evidence("ctx", "different")]),
+        flow("Parsing", ["context", "parse"], [evidence("ctx", None)]),
+    ]
+    section = _section(render_knowledge_hub_html(hub), "capabilities-workflows")
+    assert section.count("<h4>Parsing</h4>") == 3
+
+
 def test_findings_render_in_order_and_escape_evidence():
     hub = _framework_hub({})
     hub["architecture"]["architectural_findings"] = [{
@@ -699,6 +806,31 @@ def test_business_domain_starting_points_use_evidence_and_hide_empty_guidance():
     assert "Start with:" not in loyalty and "Learning order:" not in loyalty
     assert "<strong>Start with:</strong> Catalog" in catalog
     assert "<strong>Learning order:</strong> Catalog, Products" in catalog
+
+
+def test_related_source_files_are_separate_escaped_list_items_in_both_views():
+    hub = _framework_hub({})
+    base = {"description": "Description", "rationale": "Reason", "business_impact": "High",
+            "starting_module": None, "learning_order": []}
+    hub["business_domains"] = [
+        {**base, "name": "Shipping", "source_locations": [
+            "shipping/start.py", "shipping/<first>.py", "shipping/second.py",
+        ]},
+        {**base, "name": "Payments", "source_locations": ["payment/start.py", "payment/only.py"]},
+        {**base, "name": "Loyalty", "source_locations": []},
+    ]
+    html = render_knowledge_hub_html(hub)
+    for section_id in ("overview", "business"):
+        section = _section(html, section_id)
+        shipping = section.split("<h3>Shipping</h3>", 1)[1].split("</article>", 1)[0]
+        assert '<strong>Related source files:</strong>' in shipping
+        assert ('<ul class="source-location-list">'
+                '<li><code>shipping/&lt;first&gt;.py</code></li>'
+                '<li><code>shipping/second.py</code></li></ul>') in shipping
+        payments = section.split("<h3>Payments</h3>", 1)[1].split("</article>", 1)[0]
+        assert '<ul class="source-location-list"><li><code>payment/only.py</code></li></ul>' in payments
+        loyalty = section.split("<h3>Loyalty</h3>", 1)[1].split("</article>", 1)[0]
+        assert "Related source files:" not in loyalty
 
 
 def test_business_workflow_modules_are_shown_only_when_inferred_in_both_views():

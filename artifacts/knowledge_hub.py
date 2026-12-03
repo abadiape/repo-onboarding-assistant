@@ -11,6 +11,7 @@ from typing import Any
 from urllib.parse import quote
 
 from analyzers.constants import TOP_K, TOP_K_MEDIUM, TOP_K_WIDE
+from analyzers.route_display import is_django_regex_route, readable_django_pattern
 from artifacts.escaping import escape_html as _e
 from artifacts.escaping import inline_code
 from artifacts.knowledge_hub_data import build_knowledge_hub as build_knowledge_hub
@@ -77,51 +78,12 @@ def _evidence_summary(records: list[dict[str, Any]], name_key: str) -> str:
     ) or "None"
 
 
-_DJANGO_NAMED_GROUP = re.compile(r"\(\?P<([A-Za-z_]\w*)>(?:\\.|[^()])+\)")
-_DJANGO_OPTIONAL_SEGMENT = re.compile(r"\(\?:" + _DJANGO_NAMED_GROUP.pattern + r"/\)\?")
-
-
-def _readable_django_pattern(pattern: str) -> str | None:
-    parts = []
-    index = 1 if pattern.startswith("^") else 0
-    while index < len(pattern):
-        if pattern[index] == "$" and index == len(pattern) - 1:
-            break
-        optional = _DJANGO_OPTIONAL_SEGMENT.match(pattern, index)
-        if optional:
-            parts.append(f"[{{{optional.group(1)}}}/]")
-            index = optional.end()
-            continue
-        group = _DJANGO_NAMED_GROUP.match(pattern, index)
-        if group:
-            parts.append(f"{{{group.group(1)}}}")
-            index = group.end()
-            continue
-        char = pattern[index]
-        if char == "\\" and index + 1 < len(pattern) and pattern[index + 1] in r".^$*+?\|()-/":
-            parts.append(pattern[index + 1])
-            index += 2
-        elif char == ".":
-            parts.append("{any character}")
-            index += 1
-        elif char not in r"\^$*+?{}[]|()":
-            parts.append(char)
-            index += 1
-        else:
-            return None
-    return "".join(parts)
-
-
 def _entry_route(item: dict[str, Any]) -> str:
     route = item.get("route")
     if not route:
         return ""
-    syntax = item.get("route_syntax")
-    regex_declaration = syntax == "regex" or (
-        syntax is None and bool(re.search(r"\bre_path\s*\(", item.get("evidence", "")))
-    )
-    if item.get("type") == "Django View" and regex_declaration:
-        readable = _readable_django_pattern(route)
+    if is_django_regex_route(item):
+        readable = readable_django_pattern(route)
         if readable is not None:
             return (
                 f'<p><strong>Route pattern:</strong> <code>{_e(readable)}</code></p>'
@@ -341,6 +303,21 @@ def _list(values: list[str], empty: str, *, ordered: bool = False) -> str:
     return f"<{tag}>" + "".join(f"<li>{_e(value)}</li>" for value in values) + f"</{tag}>"
 
 
+def _source_location_list(locations: list[str]) -> str:
+    return ('<ul class="source-location-list">'
+            + "".join(f'<li><code>{_e(location)}</code></li>' for location in locations)
+            + '</ul>')
+
+
+def _example_locations(locations: list[str]) -> str:
+    examples = locations[:2]
+    if not examples:
+        return ""
+    if len(examples) == 1:
+        return f'<p><strong>Example locations:</strong> <code>{_e(examples[0])}</code></p>'
+    return '<p><strong>Example locations:</strong></p>' + _source_location_list(examples)
+
+
 def _representative_path(steps: list[str], label: str) -> str:
     if not steps:
         return ""
@@ -349,6 +326,48 @@ def _representative_path(steps: list[str], label: str) -> str:
         + "".join(f'<li><code>{_e(step)}</code></li>' for step in steps)
         + '</ol>'
     )
+
+
+def _representative_identity(flow: dict[str, Any]) -> tuple[str, ...] | None:
+    path = flow.get("representative_path", [])
+    if not path:
+        return None
+    identities: set[tuple[str, ...]] = set()
+    for evidence in flow.get("evidence_paths", []):
+        matched: list[str | None] = []
+        for step in evidence.get("steps", []):
+            if len(matched) < len(path) and step.get("symbol", "").strip() == path[len(matched)]:
+                matched.append(step.get("symbol_id"))
+        if len(matched) == len(path):
+            if not all(matched):
+                return None
+            identities.add(tuple(identity for identity in matched if identity is not None))
+    return next(iter(identities)) if len(identities) == 1 else None
+
+
+def _distinct_representative_flows(
+    flows: list[dict[str, Any]], *, match_details: bool = False,
+) -> list[dict[str, Any]]:
+    identities = [_representative_identity(flow) for flow in flows]
+    return [
+        flow for index, flow in enumerate(flows)
+        if identities[index] is None or not any(
+            index != other_index
+            and flow.get("title") == other.get("title")
+            and flow.get("purpose") == other.get("purpose")
+            and (not match_details or (
+                flow.get("activities") == other.get("activities")
+                and flow.get("family_size") == other.get("family_size")
+            ))
+            and len(other.get("representative_path", [])) >= len(flow["representative_path"])
+            and other.get("representative_path", [])[-len(flow["representative_path"]):]
+                == flow["representative_path"]
+            and identities[other_index] is not None
+            and identities[other_index][-len(identities[index]):] == identities[index]
+            and (len(identities[other_index]) > len(identities[index]) or other_index < index)
+            for other_index, other in enumerate(flows)
+        )
+    ]
 
 
 def _api_parameters(item: dict[str, Any]) -> str:
@@ -720,7 +739,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             + "".join(extra_descriptions) + workflow_details + '</article>'
         )
     remaining_findings = [item for group in findings_by_title.values() for item in group]
-    static_flows = architecture.get("architectural_flows", [])
+    static_flows = _distinct_representative_flows(architecture.get("architectural_flows", []))
     static_flow_content = (
         '<div class="block"><h3>Representative static call paths</h3>'
         '<p>These are resolved calls, not runtime traces or complete workflows.</p><div class="stack">'
@@ -767,6 +786,15 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     focus = _list(overview["business_focus"], "No business focus inferred; confirm priorities with a maintainer.")
     starts = _list(overview["starting_areas"], "Ask a maintainer for the most important workflow.", ordered=True)
     modules = hub["critical_modules"]
+    supporting_only = bool(modules) and all(item["tier"] == "Supporting" for item in modules)
+    modules_title = "Module Candidates" if supporting_only else "Critical Modules"
+    modules_notice = (
+        "No business-domain matches were inferred; these candidates are not established priorities. "
+        "Select a module to inspect its location and guidance. Up to ten are shown."
+        if supporting_only else
+        "Select a module for its inferred role and onboarding recommendation. "
+        "Rankings are heuristic and may include supporting modules. Up to ten are shown."
+    )
     module_name_counts: dict[str, int] = {}
     for item in modules:
         key = item["name"].casefold()
@@ -792,8 +820,8 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
            if item.get("source_locations") else "")
         + (f'<p><strong>Learning order:</strong> {_e(", ".join(item["learning_order"][:TOP_K]))}</p>'
            if item["learning_order"] else "")
-        + ('<p><strong>Related source files:</strong> '
-           + ", ".join(f'<code>{_e(path)}</code>' for path in item["source_locations"][1:]) + '</p>'
+        + ('<p><strong>Related source files:</strong></p>'
+           + _source_location_list(item["source_locations"][1:])
            if len(item.get("source_locations", [])) > 1 else "")
         + '</article>' for item in hub["business_domains"]
     ) or '<p class="empty">No business domains were inferred.</p>'
@@ -818,9 +846,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     ) or '<p class="empty">No architectural layers were inferred.</p>'
     components = "".join(
         f'<article class="card"><h3>{_e(item["name"])}</h3><p>{_e(item["description"])}</p>'
-        + ('<p><strong>Example locations:</strong> '
-           + ", ".join(f'<code>{_e(location)}</code>' for location in item["locations"][:2]) + '</p>'
-           if item.get("locations") else "")
+        + _example_locations(item.get("locations", []))
         + '</article>'
         for item in architecture["components"][:TOP_K_WIDE]
     ) or '<p class="empty">No major components were inferred.</p>'
@@ -918,7 +944,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         notice = "Inferred from repository evidence, not a runtime or business assessment. Confirm priorities and ownership with maintainers."
         overview_cards = (
             (f'<article class="card"><h3>Business focus</h3>{focus}</article>' if overview["business_focus"] else "")
-            + (f'<article class="card"><h3>Critical modules</h3>{top_modules}</article>' if modules else "")
+            + (f'<article class="card"><h3>{"Module candidates" if supporting_only else "Critical modules"}</h3>{top_modules}</article>' if modules else "")
             + (f'<article class="card"><h3>Start here</h3>{starts}</article>' if overview["starting_areas"] else "")
             + f'<article class="card"><h3>Learning path</h3><p><strong>First day:</strong> {_e(days[0]["title"])}</p>'
             f'<p><strong>First week:</strong> {_e(days[1]["title"])} and the remaining plan.</p><a href="#week">See the five-day plan</a></article>'
@@ -937,7 +963,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         ) if hub["business_domains"] or hub["workflows"] else ""
         if not business_section:
             business_nav = ""
-    modules_nav = '<a href="#modules">Critical Modules</a>' if modules else ""
+    modules_nav = f'<a href="#modules">{modules_title}</a>' if modules else ""
     inventory = hub.get("api_inventory", {})
     endpoints = inventory.get("endpoints", [])
     warnings = inventory.get("warnings", [])
@@ -1006,7 +1032,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         + '</section>'
     ) if api_nav else ""
     modules_section = (
-        '<section id="modules"><h2>Critical Modules</h2><p class="notice">Select a module for its inferred role and onboarding recommendation. Up to ten are shown.</p>'
+        f'<section id="modules"><h2>{modules_title}</h2><p class="notice">{modules_notice}</p>'
         f'<div class="stack">{module_cards}</div></section>'
     ) if modules else ""
     flow_section = (
@@ -1042,6 +1068,19 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     resolved_flow_cards = _execution_flow_cards(
         architecture.get("resolved_execution_flows", [])[:TOP_K_WIDE]
     )
+    all_architectural_flows = architecture.get("architectural_flows", [])
+    displayed_architectural_flows = _distinct_representative_flows(
+        all_architectural_flows, match_details=True,
+    )
+    architectural_flow_notice = ""
+    if len(displayed_architectural_flows) < len(all_architectural_flows):
+        architectural_flow_notice = (
+            ' Similar summaries are omitted. Full flow-family evidence is in '
+            '<a href="architectural_flows.json"><code>architectural_flows.json</code></a>.'
+            + _large_artifact_warning("architectural_flows.json", artifact_sizes)
+            if "architectural_flows.json" in hub.get("artifacts", [])
+            else ' Similar summaries are omitted; full flow-family evidence is not available in this report.'
+        )
     architectural_flow_cards = "".join(
         f'<article class="card"><h3>{_e(item["title"])}</h3>'
         f'<p>{_e(item["purpose"])}</p>'
@@ -1049,7 +1088,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         f'<p><strong>Evidence:</strong> {_e(item["family_size"])} execution paths</p>'
         + _representative_path(item["representative_path"], "Representative path")
         + '</article>'
-        for item in architecture.get("architectural_flows", [])
+        for item in displayed_architectural_flows
     )
     capability_cards = "".join(
         f'<article class="card"><h3>{_e(item["name"])}</h3>'
@@ -1179,7 +1218,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         f'<div class="grid">{workflow_cards}</div></div>'),
         ("arch-architectural-flows", "Flow families", bool(architectural_flow_cards),
         '<div class="block" id="arch-architectural-flows"><h2>Architectural Flows</h2>'
-        '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. Activities describe a representative path, not a sequence across all evidence.</p>'
+        '<p class="notice">Heuristic summaries of resolved static call paths, not runtime traces. '
+        'Activities describe a representative path, not a sequence across all evidence.'
+        + architectural_flow_notice + '</p>'
         f'<div class="grid">{architectural_flow_cards}</div></div>'),
         ("arch-critical-components", "Critical components", bool(critical_component_cards),
         '<div class="block" id="arch-critical-components"><h2>Critical Components</h2>'

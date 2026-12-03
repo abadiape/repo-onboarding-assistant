@@ -2,6 +2,8 @@ from dataclasses import asdict
 from pathlib import Path
 import sys
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analyzers.onboarding_experience import generate_onboarding_experience
@@ -131,3 +133,44 @@ def test_learning_path_uses_safe_entry_call_import_and_business_evidence():
     assert "Explore the Loyalty domain" not in stages
     assert "PostgreSQL" in stages["Review persistence and integrations"].objective
     assert not any(path.startswith(".") for item in experience.recommended_files for path in [item.path])
+
+
+@pytest.mark.parametrize(("route", "syntax", "expected"), [
+    (r"^\.well-known/jwks.json$", "regex",
+     "route pattern `.well-known/jwks{any character}json`"),
+    (r"^items/(?P<id>\d+)/$", "regex", "route pattern `items/{id}/`"),
+    (r"^items/(?:(?P<format>[a-z]+)/)?$", "regex", "route pattern `items/[{format}/]`"),
+    (r"^(foo|bar)/$", "regex", r"route regular expression `^(foo|bar)/$`"),
+    ("^literal/$", "path", "route declaration `^literal/$`"),
+])
+def test_learning_path_displays_django_routes_without_misrepresenting_regex(route, syntax, expected):
+    entry = {
+        "type": "Django View", "file": "src/main.py", "symbol": "view",
+        "route": route, "route_syntax": syntax,
+    }
+    model = RepositoryModel("example", files=[RepositoryFile("src/main.py", "source")])
+    narrative = generate_onboarding_narrative("example", "", [])
+    architecture = ArchitecturalInsights(entry_points=[entry])
+    experience = generate_onboarding_experience(
+        model, "", narrative, [], [], [], architectural_insights=architecture,
+    )
+    objective = next(step.objective for step in experience.learning_path if step.title == "Follow an entry point")
+    assert expected in objective
+    if syntax == "regex" and "route pattern" in expected:
+        assert "matching constraints and parent prefixes" in objective
+    assert entry["route"] == route
+
+
+def test_learning_path_recognizes_legacy_django_regex_evidence():
+    entry = {
+        "type": "Django View", "file": "src/main.py", "symbol": "view",
+        "route": r"^items/$", "evidence": "re_path(r'^items/$', view)",
+    }
+    model = RepositoryModel("example", files=[RepositoryFile("src/main.py", "source")])
+    narrative = generate_onboarding_narrative("example", "", [])
+    experience = generate_onboarding_experience(
+        model, "", narrative, [], [], [],
+        architectural_insights=ArchitecturalInsights(entry_points=[entry]),
+    )
+    objective = next(step.objective for step in experience.learning_path if step.title == "Follow an entry point")
+    assert "route pattern `items/`" in objective

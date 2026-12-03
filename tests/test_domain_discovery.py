@@ -6,14 +6,75 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analyzers.business_insights import (
     analyze_business_insights,
+    render_critical_modules_markdown,
     render_executive_summary_markdown,
     render_first_week_onboarding_markdown,
 )
 from analyzers.domain_discovery import BusinessDomain, CustomModule, DomainDiscovery
+from analyzers.repository_relevance import analyze_relevance
 from artifacts.domain_reports import render_business_domains_markdown
 from models.architecture_model import ArchitectureModel
 from models.models import RepositoryFile, RepositoryModel
 from skills.onboarding_skill import run_onboarding
+
+
+def test_nested_magento_modules_are_discovered_and_ranked(tmp_path):
+    repo = tmp_path / "commerce"
+    repo.mkdir()
+    (repo / "composer.json").write_text(json.dumps({
+        "require": {"magento/product-community-edition": "^2"},
+    }), encoding="utf-8")
+    for module in ("ABCVisa", "OPSStock", "Core"):
+        module_dir = repo / "src" / "app" / "code" / "Company" / module
+        (module_dir / "etc").mkdir(parents=True)
+        (module_dir / "etc" / "module.xml").write_text("<config/>", encoding="utf-8")
+    for child in ("Controller", "Service"):
+        (repo / "src/app/code/Company/Core/Api" / child).mkdir(parents=True)
+    out = tmp_path / "out"
+    run_onboarding(repo, out)
+
+    discovery = json.loads((out / "domain_map.json").read_text(encoding="utf-8"))
+    modules = {item["path"]: item for item in discovery["custom_modules"]}
+    assert set(modules) == {
+        f"src/app/code/Company/{name}" for name in ("ABCVisa", "OPSStock", "Core")
+    }
+    assert all(item["owner"] == "Company" and item["kind"] == "custom module"
+               for item in modules.values())
+    ranked = discovery["business_insights"]["ranked_modules"]
+    assert ranked[0]["name"] == "ABCVisa"
+    assert ranked[0]["tier"] == "Business Critical"
+    assert "Payments" in ranked[0]["domains"]
+    assert any(item["name"] == "OPSStock" and "Inventory" in item["domains"] for item in ranked)
+    html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert "Name or path matched to Payments:" in html
+
+
+def test_magento_module_subdirectories_are_not_business_areas():
+    model = RepositoryModel("example", directories=[
+        "app/code/Company/Payment", "app/code/Company/Payment/Api",
+        "app/code/Company/Payment/Api/Controller", "app/code/Company/Payment/Api/Service",
+        "src/shop/Controller", "src/shop/Service",
+        "vendor/lib/app/code/Other/Order",
+    ])
+    areas = analyze_relevance(model).areas
+    assert {(item.path, item.kind) for item in areas} == {
+        ("app/code/Company/Payment", "custom module"), ("src/shop", "business area"),
+    }
+
+
+def test_unmatched_modules_are_candidates_not_established_priorities():
+    discovery = DomainDiscovery(custom_modules=[
+        CustomModule("Utility", "src/app/code/Company/Utility", "custom module", "Company"),
+    ])
+    insights = analyze_business_insights(ArchitectureModel("Shop", "application", ""), discovery)
+    module = insights.ranked_modules[0]
+    assert module.tier == "Supporting"
+    assert module.domains == []
+    assert "module name or path" in module.rationale
+    assert "confirm its role" in module.recommendation
+    report = render_critical_modules_markdown(insights)
+    assert report.startswith("# Module Candidates\n")
+    assert "priority is not established" in report
 
 
 def test_domain_discovery_outputs_and_business_first_learning_path(tmp_path):

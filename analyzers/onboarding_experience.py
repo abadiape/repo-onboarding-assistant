@@ -8,6 +8,7 @@ from typing import Any
 from analyzers.constants import TOKEN_PREFIX_CHARS, TOP_K, TOP_K_WIDE
 from analyzers.architectural_insights import ArchitecturalInsights
 from analyzers.repository_relevance import classify_path
+from analyzers.route_display import is_django_regex_route, readable_django_pattern
 from analyzers.technical_onboarding import local_import_paths
 from models.business_insights import BusinessInsights
 from models.models import RepositoryModel
@@ -165,9 +166,20 @@ def generate_onboarding_experience(
         if entry_evidence:
             methods = entry_evidence.get("http_methods", [])
             route = entry_evidence.get("route")
+            label = "route declaration"
+            note = ""
+            if route and is_django_regex_route(entry_evidence):
+                readable = readable_django_pattern(route)
+                if readable is not None:
+                    route = readable
+                    label = "route pattern"
+                    note = (" This simplified pattern omits matching constraints and parent prefixes;"
+                            " square brackets indicate an optional segment.")
+                else:
+                    label = "route regular expression"
             declaration = " ".join(part for part in (", ".join(methods), str(route) if route else "") if part)
             objective = (
-                (f"Inspect the static route declaration `{declaration}`. " if declaration else "")
+                (f"Inspect the static {label} `{declaration}`.{note} " if declaration else "")
                 + f"Read `{entry_evidence['symbol']}` and investigate how it begins the work."
             )
         steps.append(LearningStep(
