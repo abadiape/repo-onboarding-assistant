@@ -21,6 +21,7 @@ from analyzers.business_insights import first_week_onboarding_plan
 from analyzers.flow_synthesis import FlowSynthesizer
 from analyzers.onboarding_experience import generate_onboarding_experience
 from analyzers.onboarding_prioritization import build_candidate_inventory, generate_onboarding_narrative
+from analyzers.readme_features import readme_features
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import repository_purpose, technical_topics
 from models.architecture_model import ArchitectureModel
@@ -110,21 +111,19 @@ def build_knowledge_hub(
         model,
         architecture,
         archetype,
-        [asdict(flow) for flow in architectural_flows],
-        artifact_names,
-        architectural_insights.entry_points,
-        architectural_insights.hotspots,
-        architectural_insights.execution_flows,
+        architectural_flows=[asdict(flow) for flow in architectural_flows],
+        entry_points=architectural_insights.entry_points,
+        hotspots=architectural_insights.hotspots,
+        execution_flows=architectural_insights.execution_flows,
     )
     domain_workflows = discover_domain_workflows(
         model,
         architecture,
         architectural_capabilities,
-        [asdict(flow) for flow in architectural_flows],
-        archetype,
-        artifact_names,
-        architectural_insights.entry_points,
-        architectural_insights.hotspots,
+        architectural_flows=[asdict(flow) for flow in architectural_flows],
+        archetype=archetype,
+        entry_points=architectural_insights.entry_points,
+        hotspots=architectural_insights.hotspots,
     )
     evidence_inventory = collect_evidence(
         model, architecture, architectural_capabilities, domain_workflows,
@@ -181,6 +180,7 @@ def build_knowledge_hub(
     experience = generate_onboarding_experience(
         model, repository_purpose(model, purpose), onboarding_narrative,
         workflow_data, capability_data, finding_data,
+        architectural_insights=architectural_insights, business_insights=insights,
     )
     workflow_edges = [
         {"source": workflow.name, "target": domain, "label": "associated with"}
@@ -272,6 +272,7 @@ def build_knowledge_hub(
         "onboarding_experience": asdict(experience),
         **({"repository_archetype": archetype.to_dict()} if archetype else {}),
         "technical_topics": [asdict(item) for item in topics],
+        "readme_features": readme_features(model),
         "api_inventory": model.api_inventory,
         "symbol_relationships": symbol_relationships,
         "framework_relationships": framework_relationships,

@@ -19,6 +19,7 @@ class DomainImpact:
     starting_module: str | None = None
     learning_order: list[str] = field(default_factory=list)
     learning_recommendation: str = ""
+    source_locations: list[str] = field(default_factory=list)
 
 
 @dataclass

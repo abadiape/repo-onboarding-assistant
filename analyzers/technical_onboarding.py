@@ -138,38 +138,105 @@ def _purpose_sources(model: RepositoryModel) -> list[tuple[str, str]]:
     return sources
 
 
+def local_import_paths(model: RepositoryModel, source_path: str, source_paths: set[str]) -> list[str]:
+    """Return observed local import targets from one source file."""
+    symbols = {symbol.id: symbol for symbol in model.symbols if symbol.path in source_paths}
+    return sorted({
+        symbols[relation.target_id].path
+        for relation in model.relationships
+        if relation.relationship_type == "IMPORTS"
+        and relation.source_id in symbols and symbols[relation.source_id].path == source_path
+        and relation.target_id in symbols and symbols[relation.target_id].path != source_path
+    })
+
+
 def technical_plan(
     archetype: A, topics: list[TechnicalTopic],
     public_api_entry_points: list[str] | None = None,
+    *, model: RepositoryModel | None = None,
 ) -> list[dict[str, str]]:
     if archetype == A.AI_AGENT_PLATFORM:
         order = ["Core Concepts", "Execution Model", "Artifact System", "Capabilities", "Extension Points", "Skills"]
         topics = sorted(topics, key=lambda topic: order.index(topic.title) if topic.title in order else len(order))
-    plan = [
-        {
-            "title": topic.title,
-            "detail": (
-                "Start with " + ", ".join(f"`{path}`" for path in topic.evidence)
-                + ". Trace one small example through this area, note how it supports "
-                "the repository's purpose, and ask a maintainer to confirm your understanding."
-            ),
+    plan: list[dict[str, str]] = []
+    seen_paths: set[str] = set()
+    routes = []
+    if model:
+        relevant = relevant_model(model)
+        source_paths = {
+            item.path for item in relevant.files
+            if item.kind == "source" and classify_path(item.path)[1] == "application"
+            and not Path(item.path).name.startswith("test_")
+            and not Path(item.path).name.endswith("_test.py")
         }
-        for topic in topics[:5]
-    ]
-    fallback = [
-        ("Architecture", "Review the architecture map and trace a representative execution path."),
-        ("Repository purpose", "Read the README and identify the intended users and primary use cases."),
-        ("Integration boundaries", "Review the declared dependencies and confirm external interfaces."),
-        ("Verification", "Run the documented tests and review how changes are validated."),
-        ("First change", "Choose a small change and confirm its behavior with the relevant tests."),
-    ]
-    for title, detail in fallback:
+        symbols = {symbol.id: symbol for symbol in model.symbols if symbol.path in source_paths}
+        routes = [
+            relation for relation in model.relationships
+            if relation.relationship_type == "HANDLES_ROUTE" and relation.direct_observation
+            and relation.source_id in symbols
+        ]
+        if routes:
+            readme = next((path for path in relevant.onboarding_docs
+                           if Path(path).name.casefold() in {"readme", "readme.md", "readme.rst"}), None)
+            if readme:
+                plan.append({"title": "Repository purpose",
+                             "detail": f"Read `{readme}` to understand the intended users and use cases."})
+                seen_paths.add(readme)
+            called = {edge.caller_id for edge in model.call_edges if edge.callee_id in symbols}
+            route = sorted(routes, key=lambda item: (
+                item.source_id not in called, symbols[item.source_id].path,
+                symbols[item.source_id].start_line, item.source_id,
+            ))[0]
+            handler = symbols[route.source_id]
+            metadata = route.framework_metadata
+            methods = metadata.get("http_methods")
+            method_text = ", ".join(str(item) for item in methods) if isinstance(methods, list) else ""
+            route_path = metadata.get("route")
+            declaration = " ".join(part for part in (method_text, str(route_path) if route_path else "") if part)
+            plan.append({
+                "title": "Trace a route handler",
+                "detail": (
+                    (f"Start with the declared route `{declaration}`. " if declaration else "")
+                    + f"Read `{handler.qualified_name}` in `{handler.path}` and follow its request handling."
+                ),
+            })
+            seen_paths.add(handler.path)
+            paths = local_import_paths(model, handler.path, source_paths)[:3]
+            if paths:
+                plan.append({
+                    "title": "Inspect local dependencies",
+                    "detail": "Review the handler module's local imports in "
+                    + ", ".join(f"`{path}`" for path in paths)
+                    + "; confirm how they contribute to the request.",
+                })
+                seen_paths.update(paths)
+    for topic in topics:
         if len(plan) >= 5:
             break
-        plan.append({"title": title, "detail": detail})
-    if public_api_entry_points:
+        if routes and topic.title == "Repository Structure":
+            continue
+        evidence = [
+            path for path in topic.evidence
+            if re.sub(r":\d+$", "", path) not in seen_paths
+        ]
+        if not evidence:
+            continue
+        seen_paths.update(re.sub(r":\d+$", "", path) for path in evidence)
+        plan.append({
+            "title": topic.title,
+            "detail": "Start with " + ", ".join(f"`{path}`" for path in evidence)
+            + ". Trace an example and confirm your understanding with a maintainer.",
+        })
+    if not plan:
+        plan.append({"title": "Repository purpose",
+                     "detail": "Review the available repository evidence and confirm its purpose with a maintainer."})
+    missing_public_api = [
+        path for path in (public_api_entry_points or [])
+        if f"`{path}`" not in plan[0]["detail"]
+    ]
+    if missing_public_api:
         plan[0]["detail"] += (
-            " Read " + ", ".join(f"`{path}`" for path in public_api_entry_points)
+            " Read " + ", ".join(f"`{path}`" for path in missing_public_api)
             + " to understand the package's public API and re-exports."
         )
     return plan
@@ -182,5 +249,5 @@ def technical_markdown(title: str, purpose: str, topics: list[TechnicalTopic], p
     if plan:
         lines += ["## Learning sequence", ""]
         for index, step in enumerate(plan, 1):
-            lines += [f"## Day {index}: {step['title']}", "", step["detail"], ""]
+            lines += [f"## Step {index}: {step['title']}", "", step["detail"], ""]
     return "\n".join(lines)

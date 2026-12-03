@@ -99,6 +99,14 @@ def test_score_rises_with_independent_evidence_types():
     assert expanded_confidence > base_confidence
 
 
+def test_generated_artifact_and_archetype_alone_do_not_imply_a_capability():
+    capabilities = extract_architectural_capabilities([
+        _evidence("artifact", "repository_knowledge.json"),
+        _evidence("archetype", "framework"),
+    ])
+    assert capabilities == []
+
+
 def _evidence(kind, source):
     from models.architectural_capability import CapabilityEvidence
 
@@ -195,14 +203,41 @@ def test_onboarding_writes_capability_artifact_and_renders_hub(tmp_path):
     assert repository_analysis["source_symbols"]
     html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
     assert "Architectural Capabilities" in html
-    assert "Domain Workflows" in html
+    assert ('id="arch-workflows"' in html) == bool(workflows)
     assert "Evidence sources:" in html
     assert html.index("<h2>Entry Points</h2>") < html.index("<h2>Architectural Capabilities</h2>")
-    assert html.index("<h2>Architectural Capabilities</h2>") < html.index("<h2>Domain Workflows</h2>")
-    assert html.index("<h2>Domain Workflows</h2>") < html.index("<h2>Architectural Flows</h2>")
 
     original = capabilities_path.read_bytes()
     original_workflows = workflows_path.read_bytes()
     run_onboarding(repo, out)
     assert capabilities_path.read_bytes() == original
     assert workflows_path.read_bytes() == original_workflows
+
+
+def test_fastapi_app_surfaces_routes_without_claiming_an_analysis_capability(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text(
+        "# User API\n\nFastAPI is a web framework for building APIs.\n", encoding="utf-8",
+    )
+    (repo / "main.py").write_text(
+        "from fastapi import FastAPI\n"
+        "app = FastAPI()\n"
+        "@app.get('/users/')\n"
+        "def list_users(): return []\n"
+        "@app.post('/users/')\n"
+        "def create_user(): return {}\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "output"
+    run_onboarding(repo, out)
+    capabilities = json.loads((out / "architectural_capabilities.json").read_text(encoding="utf-8"))
+    assert not any(item["name"] == "Framework Detection" for item in capabilities)
+    assert json.loads((out / "architectural_workflows.json").read_text(encoding="utf-8")) == []
+    html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
+    section = html.split('<section id="capabilities-workflows">', 1)[1].split("</section>", 1)[0]
+    assert "GET /users/" in section and "POST /users/" in section
+    assert "main.list_users" in section and "main.create_user" in section
+    assert "No workflows were inferred." not in section
+    assert '<h3>Workflows</h3>' not in section and 'href="#workflows"' not in section
+    assert 'href="#arch-workflows"' not in section

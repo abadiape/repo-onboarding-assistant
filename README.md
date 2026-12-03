@@ -52,8 +52,10 @@ packages, classes, functions, methods, declarations, containment, imports,
 inheritance, interface implementations, decorators, static registrations,
 likely tests, and package exports. After general relationship resolution,
 the framework and convention resolver registry emits normalized relationships.
-The results appear in `repository_knowledge.json`, with an identical
-`repository_symbols.json` maintained for compatibility.
+The complete results appear in `repository_knowledge.json`.
+`repository_symbols.json` contains only the symbol catalog for call-graph
+consumers. It is no longer a compatibility copy: consumers of its former
+relationship or framework fields should read `repository_knowledge.json`.
 
 Locations are repository-relative, with 1-based lines and 0-based UTF-8 byte
 columns from the AST. Evidence retains the source line and resolver identifier.
@@ -227,8 +229,9 @@ Confidence measures static evidence strength, not calibrated probability.
 Resolver relationships do not establish activation, reachability, runtime
 order, deployment, or effective configuration.
 
-`repository_knowledge.json` and `repository_symbols.json` contain the unified
-relationship inventory and resolver summaries. `knowledge_hub.json` provides
+`repository_knowledge.json` contains the unified relationship inventory and
+resolver summaries; `repository_symbols.json` contains only symbols.
+`knowledge_hub.json` provides
 the structured framework and convention relationship inventory used by the
 Knowledge Hub, while the dashboard gives a concise summary and links to it.
 
@@ -299,17 +302,26 @@ filtered conservatively; callers can replace or disable the default list via
 
 `architectural_capabilities.json` provides deterministic, onboarding-oriented
 capability inferences grounded in multiple evidence types, including source
-modules, symbols, generated artifacts, architectural flows, and repository
-archetype. Each capability includes its matching evidence and heuristic
-confidence; it does not imply runtime execution or business workflow discovery.
+modules, symbols, architectural flows, and repository archetype. The default
+catalog focuses on repository-analysis tools; other projects may have few or
+no inferred capabilities. Generated output filenames are not evidence that
+the analyzed repository implements those capabilities. Each capability includes
+its matching evidence and heuristic confidence; it does not imply runtime
+execution or business workflow discovery.
 
 `architectural_workflows.json` synthesizes concise system-level workflows from
-multiple capabilities, architectural flows, repository artifacts, modules, and
-archetype evidence. Its catalog-driven stages describe architectural
+multiple capabilities, architectural flows, modules, and archetype evidence.
+Its catalog-driven stages describe architectural
 progression—not call order—and workflows require multiple capabilities and
-independent evidence. Descriptions and confidence are deterministic heuristics,
+independent evidence. The current catalog focuses on repository-analysis
+workflows, so an application can have real operations without an inferred
+workflow. The Knowledge Hub also lists detected code-level API route
+declarations separately; these are static observations, not runtime workflows.
+It shows up to five representative static call paths when available.
+Descriptions and confidence are deterministic heuristics,
 not AI summaries or runtime claims; the Knowledge Hub presents these workflows
-after Architectural Capabilities.
+after Architectural Capabilities. The Architecture & Evidence view omits
+empty evidence sections and their navigation links.
 
 ### Evidence Fusion and Architectural Findings
 
@@ -357,7 +369,9 @@ descriptions, repository names, declared Magento dependencies, and project
 layout. The selected archetype, heuristic confidence, evidence, and alternative
 candidates are recorded in `knowledge_hub.json` and `domain_map.json`. An
 unknown classification remains unknown rather than defaulting to a business
-application.
+application. A sentence beginning with the name of a detected external
+framework followed by "is" is not treated as evidence that the repository
+itself is a framework.
 
 For inferred business applications, Domain Discovery uses project-owned
 module boundaries, documentation, source paths, and Architecture Discovery's
@@ -365,7 +379,10 @@ external dependency facts to suggest business domains, capabilities, and
 integration boundaries. It places business-focused steps first in the
 learning path. For other archetypes, including unknown, commerce-specific
 inference is suppressed and technical reports and learning paths point to
-matching source and documentation evidence.
+matching source and documentation evidence. Their first-week guidance uses
+up to five flexible steps, deduplicates documentation paths, and highlights
+observed route handlers and their local imports when available; it does not
+assume those imports execute at runtime.
 
 ### Business Analysis
 
@@ -392,8 +409,10 @@ evidence is unavailable.
 ### Knowledge Hub and Dashboard
 
 The generated Knowledge Hub brings archetype evidence, technical topics or
-business findings, architecture, a five-day plan, and an artifact explorer
-together in an offline HTML experience. A separate dashboard presents
+business findings, architecture, an onboarding sequence, and an artifact
+explorer together in an offline HTML experience. The Repository Guide
+summarizes detected entry points and deduplicates repeated topic evidence by
+path. A separate dashboard presents
 onboarding content and architecture diagrams. When API declarations or
 discovery warnings are found, the hub also provides a searchable API
 Inventory. See [Knowledge Hub](#knowledge-hub) for details.
@@ -533,7 +552,7 @@ By default, the skill writes to `outputs/`:
 | `call_graph_analysis.json` | Call graph connectivity, ranked symbols, and resolution statistics |
 | `resolution_gap_report.json` | Heuristic unresolved-call classifications and possible local candidates |
 | `model_relationships.json` | Django model field references, separate from call paths |
-| `repository_symbols.json` | Compatibility copy of `repository_knowledge.json` |
+| `repository_symbols.json` | Symbol catalog for call-graph traversal; relationship data is in `repository_knowledge.json` |
 | `architecture_summary.md` | System narrative, responsibilities, conceptual flow, and recommended exploration order |
 | `architecture_map.json` | Components, subsystems, layers, relationships and evidence, scores, entry points, integrations, repository relevance, and grouped dependencies |
 | `architectural_flows.json` | Deterministic flow families, representative activities, and original static call-path evidence |
@@ -551,7 +570,7 @@ By default, the skill writes to `outputs/`:
 | `domain_map.json` | Structured archetype, domains, capabilities, integrations, custom modules, priorities, and business-impact assessments |
 | `executive_summary.md` | Concise repository purpose, value areas, and initial focus |
 | `critical_modules.md` | Top ten modules with domain ownership, impact, and rationale; remaining modules are retained in the domain map |
-| `first_week_onboarding.md` | Five-day business-focused onboarding plan |
+| `first_week_onboarding.md` | Business-focused daily plan or flexible technical learning sequence |
 | `business_insights.md` | Prioritized value areas, integration boundaries, and recommendations to confirm with maintainers |
 | `business_story.md` | Inferred purpose, business flow, primary domains, integrations, and initial focus |
 | `critical_workflows.md` | Capability-based workflow guides with domains, modules, and onboarding significance |
@@ -565,7 +584,7 @@ By default, the skill writes to `outputs/`:
 | `module_graph.mmd` | Optional diagram scoped to the area selected by `--module-graph` |
 | `knowledge_hub.json` | Structured aggregate used to generate the hub, including framework and convention relationship evidence |
 | `knowledge_hub.html` | Primary offline onboarding experience with framework and convention relationships and source evidence |
-| `dashboard.html` | Standalone dashboard with a concise static resolver summary, Knowledge Hub link, embedded Mermaid source, and learning-path content |
+| `dashboard.html` | Standalone dashboard with available analysis sections, concise static resolver summary, embedded Mermaid source, and learning-path content |
 | `manifest.json` | Artifacts registered through the harness API |
 
 For non-business archetypes, several business-named Markdown files contain
@@ -592,21 +611,52 @@ The opening views also present capabilities, workflows, and a task-oriented lear
 with starting advice, reasons for reading each file, and areas to
 defer. These views avoid ranking metrics; analysis details retain diagnostic
 evidence and scores.
+When available, the Learning Path includes a representative entry point,
+resolved static call path, local imports, domain source leads, and detected
+integration signals. These are investigation starting points, not runtime traces.
 Capabilities & Workflows presents the full capability list, with foundational
 concepts first, alongside workflow summaries, stages, contributing capabilities,
 distinct important findings, and links to supporting architecture evidence.
+Empty capability and workflow sections are omitted, while available route,
+call-path, and finding evidence remains visible.
+When business workflow leads are available, Capabilities & Workflows links to
+them in the Business view. These capability, domain, and module associations
+are heuristic leads, distinct from multi-evidence architectural workflows and
+not verified execution sequences.
+For business domains without a detected custom module, the Business view can
+suggest application source files matched by path name; these are investigation
+leads, not an inferred execution or learning order.
 Suggestions are inferred from static repository data; missing information is
 left unidentified, and maintainers can help validate the guidance.
 Artifact Explorer pairs each generated file with a brief description from its
-artifact registration; unknown artifacts are identified without guessing their purpose.
+artifact registration and its size at report generation; unknown descriptions
+or sizes are identified without guessing. Files of at least 25 MiB are flagged
+because opening them in an editor may be slow or fail.
+When a root Markdown README has a Features or Capabilities section, Repository
+Guide presents its feature statements alongside up to two source symbols matched
+by name. These are unverified claims and investigation leads, not proof of
+functionality, completeness, deployment, or marketing claims; unmatched statements
+remain labeled as unverified. The display is limited to 30 statements.
+Feature extraction reads at most the first 200,000 characters of the README.
+If the README is absent or none of the extracted statements has a source-name
+match, this optional section is omitted and the existing analysis is unchanged.
 Architecture & Evidence groups execution paths by entry point, shows their shared
-starting steps once, and lets readers expand the paths where they diverge.
-Symbol relationship evidence initially shows five examples per type and can be
-expanded to reveal the remaining entries.
+starting steps once, and lets readers expand the paths where they diverge. When
+paths are omitted, it links to the full execution-flow artifact. Layer components
+are listed separately, with large lists bounded and linked to the architecture map.
+The map also contains the complete component and relationship lists. Django
+regular-expression entry points show a simplified pattern when possible, with
+the exact expression retained for its constraints and anchors. Representative
+architectural paths show each symbol as a separate step, and symbol relationship
+entries separate their endpoints from the evidence and source excerpt.
+Symbol relationship evidence is grouped into compact, expandable cards. Each
+open card initially shows five examples and can reveal up to 100. Larger groups
+link to the complete relationship artifact.
 The Knowledge Hub groups framework and convention relationships by normalized
 type, initially shows up to five examples per type, and allows additional
-relationships to be expanded in place with their source evidence and resolution
-metadata. Expanding entries reveals evidence already included in the offline
+relationships to be expanded in place up to 100 per type, with their source
+evidence and resolution metadata. Larger groups link to the complete artifact.
+Expanding entries reveals evidence already included in the offline
 document; it does not trigger additional analysis or network retrieval.
 Framework and convention findings include evidence scope: primary source, tests,
 test fixtures, examples, documentation, other, or a mixture. Fixture-only

@@ -59,7 +59,7 @@ def generate_business_narrative(
                 for item in insights.technical_topics
             ],
             recommendations=insights.recommendations,
-            first_week=[(f"Day {i}: {step['title']}", step["detail"]) for i, step in enumerate(insights.learning_plan, 1)],
+            first_week=[(f"Step {i}: {step['title']}", step["detail"]) for i, step in enumerate(insights.learning_plan, 1)],
         )
     primary_domains = [
         domain for domain in insights.domain_impacts

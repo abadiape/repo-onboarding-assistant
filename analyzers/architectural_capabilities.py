@@ -172,7 +172,7 @@ def extract_architectural_capabilities(
                 matched[(record.type, record.source, record.reason)] = record
         records = sorted(matched.values(), key=lambda item: (item.type, item.source, item.reason))
         kinds = {item.type for item in records}
-        if len(kinds) < 2:
+        if len(kinds) < 2 or not kinds.intersection({"module", "symbol", "workflow", "flow_family"}):
             continue
         score, confidence = _score(records)
         source_by_type = {

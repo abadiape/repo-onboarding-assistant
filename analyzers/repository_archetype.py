@@ -79,9 +79,24 @@ def analyze_repository_archetype(model: RepositoryModel) -> ArchetypeResult:
         (A.DATA_PIPELINE, r"\b(?:data pipeline|etl pipeline|data ingestion pipeline)\b", 0.65),
         (A.INFRASTRUCTURE, r"\b(?:infrastructure as code|terraform module|deployment infrastructure)\b", 0.65),
     ]
+    detected_frameworks = set(model.frameworks) | set(model.framework_resolution.get("detected_frameworks", []))
     for source, text in _sources(model):
         for kind, pattern, weight in patterns:
-            match = re.search(pattern, text, re.IGNORECASE | re.DOTALL)
+            matches = re.finditer(pattern, text, re.IGNORECASE | re.DOTALL)
+            match = next((
+                item for item in matches
+                if not (
+                    kind == A.FRAMEWORK and any(
+                        framework.casefold() != model.repository_name.casefold()
+                        and re.match(
+                            rf"^\s*(?:\*\*)?{re.escape(framework)}(?:\*\*)?\s+is\b",
+                            re.sub(r"(?m)^\s*#+[^\n]*\n?", "", _readme_evidence(text, item)),
+                            re.IGNORECASE,
+                        )
+                        for framework in detected_frameworks
+                    )
+                )
+            ), None)
             # Multiple documents often repeat the same description.
             if match and not any(pattern == entry[0] for entry in seen.setdefault(kind, [])):
                 seen[kind].append((pattern, source))

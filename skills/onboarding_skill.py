@@ -297,8 +297,11 @@ def run_onboarding(
         },
         ensure_ascii=False, indent=2,
     ) + "\n"
-    for path in (knowledge_path, symbols_path):
-        path.write_text(repository_knowledge, encoding="utf-8")
+    knowledge_path.write_text(repository_knowledge, encoding="utf-8")
+    symbols_path.write_text(
+        json.dumps({"symbols": serialized_model["symbols"]}, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
     call_graph_path.write_text(
         json.dumps({
             "nodes": sorted(
@@ -446,9 +449,15 @@ def run_onboarding(
     hub["artifact_descriptions"] = {
         artifact.name: artifact.description for artifact in registry.list_artifacts()
     }
+    hub["artifact_sizes"] = {
+        name: (out / name).stat().st_size
+        for name in artifact_names if name != "knowledge_hub.json"
+    }
     knowledge_hub_path.write_text(
         json.dumps(hub, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    # Its own size is known only after the JSON snapshot is written.
+    hub["artifact_sizes"]["knowledge_hub.json"] = knowledge_hub_path.stat().st_size
     knowledge_hub_html_path.write_text(render_knowledge_hub_html(hub), encoding="utf-8")
 
     result = SkillResult(

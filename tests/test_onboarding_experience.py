@@ -6,7 +6,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from analyzers.onboarding_experience import generate_onboarding_experience
 from analyzers.onboarding_prioritization import build_candidate_inventory, generate_onboarding_narrative
+from analyzers.architectural_insights import ArchitecturalInsights
+from models.business_insights import BusinessInsights, DomainImpact
 from models.models import RepositoryFile, RepositoryModel
+from models.symbols import Relationship, Symbol
 
 
 def test_experience_uses_existing_files_and_explains_the_learning_order():
@@ -67,3 +70,64 @@ def test_empty_repository_does_not_invent_files_or_concepts():
     assert not experience.learning_path
     assert not experience.core_concepts
     assert experience.repository_overview.primary_workflow == "Not identified"
+
+
+def test_learning_path_uses_safe_entry_call_import_and_business_evidence():
+    paths = [
+        "README.md", ".worktree/README.md", ".semgrep/check.py", "src/main.py",
+        "src/service.py", "src/database.py", "src/payment/models.py",
+        "src/payment/payment.spec.ts",
+    ]
+    symbols = [
+        Symbol(name, name, "function", "Python", path, 1, 1, None, "public")
+        for name, path in [
+            ("main", "src/main.py"), ("service", "src/service.py"),
+            ("database", "src/database.py"), ("tool", ".semgrep/check.py"),
+            ("spec", "src/payment/payment.spec.ts"),
+        ]
+    ]
+    model = RepositoryModel(
+        "example", files=[RepositoryFile(path, "source") for path in paths],
+        symbols=symbols,
+        relationships=[
+            Relationship("main", "service", "IMPORTS", 1.0, True),
+            Relationship("main", "database", "IMPORTS", 1.0, True),
+            Relationship("main", "tool", "IMPORTS", 1.0, True),
+            Relationship("main", "spec", "IMPORTS", 1.0, True),
+        ],
+    )
+    hidden = {"type": "Python Script", "file": ".semgrep/check.py", "symbol": "tool", "symbol_id": "tool"}
+    entry = {"type": "Flask Route", "file": "src/main.py", "symbol": "main", "symbol_id": "main",
+             "route": "/<items>", "http_methods": ["GET"]}
+    architecture = ArchitecturalInsights(
+        entry_points=[hidden, entry],
+        execution_flows=[{
+            "entry_point": entry,
+            "steps": [{"symbol": "main", "file": "src/main.py"},
+                      {"symbol": "service", "file": "src/service.py"}],
+        }],
+        dependency_overview={"data_stores": ["PostgreSQL"], "external_dependencies": []},
+    )
+    business = BusinessInsights(domain_impacts=[
+        DomainImpact("Payments", 0.8, "Critical", "High", "Payment matters.",
+                     source_locations=["src/payment/models.py"]),
+        DomainImpact("Loyalty", 0.4, "Low", "Low", "Documentation only."),
+    ])
+    inventory = build_candidate_inventory([], [], [], [], [hidden, entry], [], [])
+    narrative = generate_onboarding_narrative("example", "Example", inventory)
+    experience = generate_onboarding_experience(
+        model, "Example", narrative, [], [], [],
+        architectural_insights=architecture, business_insights=business,
+    )
+    stages = {stage.title: stage for stage in experience.learning_path}
+    assert stages["Understand the repository purpose"].recommended_files == ["README.md"]
+    assert stages["Follow an entry point"].recommended_files == ["src/main.py"]
+    assert "GET /<items>" in stages["Follow an entry point"].objective
+    assert stages["Trace a local call path"].recommended_files == ["src/service.py"]
+    assert "`main` → `service`" in stages["Trace a local call path"].objective
+    assert "not a runtime trace" in stages["Trace a local call path"].objective
+    assert stages["Inspect local dependencies"].recommended_files == ["src/database.py"]
+    assert stages["Explore the Payments domain"].recommended_files == ["src/payment/models.py"]
+    assert "Explore the Loyalty domain" not in stages
+    assert "PostgreSQL" in stages["Review persistence and integrations"].objective
+    assert not any(path.startswith(".") for item in experience.recommended_files for path in [item.path])

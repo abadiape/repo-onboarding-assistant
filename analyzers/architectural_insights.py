@@ -204,7 +204,7 @@ def _entry_points(
     def add(
         entry_type: str, symbol: Symbol | None, path: str, framework: str = "",
         evidence: str = "", *, route: str | None = None,
-        http_methods: list[str] | None = None,
+        http_methods: list[str] | None = None, route_syntax: str | None = None,
     ) -> None:
         key = (entry_type, symbol.id if symbol else path, route or "")
         if any(item["_key"] == key for item in entries):
@@ -221,6 +221,8 @@ def _entry_points(
             item["evidence"] = evidence
         if route is not None:
             item["route"] = route
+        if route_syntax is not None:
+            item["route_syntax"] = route_syntax
         if http_methods:
             item["http_methods"] = http_methods
         item["_key"] = key
@@ -242,6 +244,7 @@ def _entry_points(
             relation.evidence[0].extract if relation.evidence else "framework route relationship",
             route=str(route) if route is not None else None,
             http_methods=[str(method) for method in methods] if isinstance(methods, list) else None,
+            route_syntax=str(metadata["route_syntax"]) if metadata.get("route_syntax") else None,
         )
 
     for candidate in _python_entry_candidates(model):

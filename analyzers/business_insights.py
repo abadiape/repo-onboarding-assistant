@@ -6,7 +6,8 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import PurePosixPath
 
-from analyzers.domain_discovery import _tokens
+from analyzers.domain_discovery import _matching_domains, _tokens
+from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import technical_plan, technical_topics
 from artifacts.business_plan import (
     first_week_onboarding_plan as first_week_onboarding_plan,
@@ -92,6 +93,39 @@ def _domain_confidence(
     return round(min(score, 0.95), 2)
 
 
+def _domain_source_locations(model: RepositoryModel) -> dict[str, list[str]]:
+    candidates: dict[str, list[tuple[int, int, int, str]]] = {}
+    for item in model.files:
+        path = PurePosixPath(item.path)
+        name = path.name.casefold()
+        if (
+            item.kind != "source"
+            or path.is_absolute() or ".." in path.parts
+            or classify_path(item.path)[1] != "application"
+            or any(part.startswith(".") for part in path.parts)
+            or {part.casefold() for part in path.parts} & {"fixtures", "migrations"}
+            or name.startswith(("_", "test_")) or path.stem.casefold().endswith("_test")
+            or name in {"apps.py", "conftest.py", "error_codes.py", "lock_objects.py"}
+        ):
+            continue
+        parts = path.parts
+        for domain in _matching_domains(item.path):
+            nearest = min(
+                (len(parts) - index - 2 for index, part in enumerate(parts[:-1])
+                 if domain in _matching_domains(part)),
+                default=len(parts),
+            )
+            candidates.setdefault(domain, []).append((
+                nearest, len(parts),
+                0 if name == "models.py" else 2 if _tokens(path.stem) & {"delete", "remove", "bulk"} else 1,
+                item.path,
+            ))
+    return {
+        domain: [path for _, _, _, path in sorted(set(paths))[:3]]
+        for domain, paths in candidates.items()
+    }
+
+
 def analyze_business_insights(
     architecture: ArchitectureModel, domains: DomainDiscovery,
     archetype: ArchetypeResult | None = None, model: RepositoryModel | None = None,
@@ -101,7 +135,7 @@ def analyze_business_insights(
         if model is None:
             raise ValueError("A repository model is required for technical onboarding insights")
         topics = technical_topics(model, archetype.archetype)
-        plan = technical_plan(archetype.archetype, topics, architecture.public_api_entry_points)
+        plan = technical_plan(archetype.archetype, topics, architecture.public_api_entry_points, model=model)
         return BusinessInsights(
             frameworks=architecture.frameworks,
             learning_plan=plan,
@@ -215,15 +249,23 @@ def analyze_business_insights(
         item.name.casefold(),
         item.path.casefold(),
     ))
+    source_locations = _domain_source_locations(model) if model else {}
     for domain in domain_impacts:
         domain.learning_order = list(dict.fromkeys(
             item.name for item in module_priorities if domain.name in item.domains
         ))
         domain.starting_module = next(iter(domain.learning_order), None)
+        if not domain.starting_module:
+            domain.source_locations = source_locations.get(domain.name, [])
         if domain.starting_module:
             domain.learning_recommendation = (
                 f"Start with {domain.starting_module}, then trace a workflow in {domain.name} "
                 "and confirm the module's role with a maintainer."
+            )
+        elif domain.source_locations:
+            domain.learning_recommendation = (
+                f"Explore {domain.source_locations[0]}, identified by its path name, "
+                f"and confirm its role in {domain.name}."
             )
         else:
             domain.learning_recommendation = (
