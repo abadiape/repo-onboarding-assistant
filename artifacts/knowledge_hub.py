@@ -12,6 +12,7 @@ from urllib.parse import quote
 
 from analyzers.constants import TOP_K, TOP_K_MEDIUM, TOP_K_WIDE
 from analyzers.route_display import is_django_regex_route, readable_django_pattern
+from analyzers.route_facts import is_route_entry
 from artifacts.escaping import escape_html as _e
 from artifacts.escaping import inline_code
 from artifacts.knowledge_hub_data import build_knowledge_hub as build_knowledge_hub
@@ -526,7 +527,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     artifact_sizes = hub.get("artifact_sizes", {})
     route_entries = [
         item for item in architecture.get("entry_points", [])
-        if item.get("type") in {"FastAPI Route", "Flask Route", "Django View", "Framework Route"}
+        if is_route_entry(item)
     ]
     summary = human_overview.get("summary", "")
     purpose = human_overview.get("purpose", "") or summary or overview["purpose"]

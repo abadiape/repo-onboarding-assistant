@@ -10,19 +10,13 @@ from typing import Any
 from analyzers.constants import TOP_K_LARGE, TOP_K_WIDE
 from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex
 from analyzers.repository_relevance import classify_path
+from analyzers.route_facts import is_route_entry, iter_route_facts
 from models.architecture_model import ArchitectureModel
 from models.models import RepositoryModel
 from models.repository_archetype import ArchetypeResult, RepositoryArchetype
 from models.symbols import Symbol
 
 logger = logging.getLogger(__name__)
-
-_ROUTE_TYPES = {
-    "fastapi": "FastAPI Route",
-    "flask": "Flask Route",
-    "django": "Django View",
-}
-
 
 def _is_application_path(path: str) -> bool:
     return classify_path(path)[0] == "high"
@@ -229,22 +223,15 @@ def _entry_points(
         item["_key"] = key
         entries.append(item)
 
-    for relation in model.relationships:
-        if relation.relationship_type != "HANDLES_ROUTE":
-            continue
-        symbol = symbols.get(relation.source_id)
-        if symbol is None or not _is_application_path(symbol.path):
+    for fact, relation, symbol in iter_route_facts(model.relationships, symbols):
+        if not _is_application_path(fact.source_file):
             continue
         metadata = relation.framework_metadata
-        framework = str(metadata.get("framework", ""))
-        route_type = _ROUTE_TYPES.get(framework.lower(), "Framework Route")
-        route = metadata.get("route")
-        methods = metadata.get("http_methods")
         add(
-            route_type, symbol, symbol.path, framework,
+            fact.route_type, symbol, fact.source_file, fact.framework,
             relation.evidence[0].extract if relation.evidence else "framework route relationship",
-            route=str(route) if route is not None else None,
-            http_methods=[str(method) for method in methods] if isinstance(methods, list) else None,
+            route=fact.route_path,
+            http_methods=list(fact.http_methods),
             route_syntax=str(metadata["route_syntax"]) if metadata.get("route_syntax") else None,
         )
 
@@ -300,7 +287,7 @@ def _entry_points(
     return sorted(
         entries,
         key=lambda item: (
-            0 if "Route" in item["type"] or item["type"] == "Django View" else 1,
+            0 if is_route_entry(item) else 1,
             item["file"], item["symbol"], item["type"],
         ),
     )
@@ -447,7 +434,7 @@ def _execution_flows(
                     "resolution_type": call_site.resolution_type if call_site else None,
                 })
             chain = " → ".join(f"`{step['symbol']}`" for step in steps)
-            route_kind = "request" if "Route" in entry["type"] or entry["type"] == "Django View" else "execution"
+            route_kind = "request" if is_route_entry(entry) else "execution"
             prefix = "A request enters" if route_kind == "request" else "Execution starts"
             flows.append({
                 "name": _flow_name(entry) if path_index == 1 else f"{_flow_name(entry)} (path {path_index})",
@@ -470,7 +457,7 @@ def _learning_path(
 ) -> list[dict[str, str]]:
     archetype_kind = archetype.archetype if archetype else RepositoryArchetype.UNKNOWN
     command_entries = [item for item in entries if item["type"] in {"CLI Command", "Python Script"}]
-    routes = [item for item in entries if "Route" in item["type"] or item["type"] == "Django View"]
+    routes = [item for item in entries if is_route_entry(item)]
     public_api = [item for item in entries if item["type"] == "Public API"]
     coordinators = [item for item in hotspots if item["fan_out"] > 0]
     services = [
@@ -572,17 +559,14 @@ def render_repository_architecture_story(
     kind = archetype.archetype if archetype else RepositoryArchetype.UNKNOWN
     frameworks = architecture.frameworks or model.frameworks
     framework_text = ", ".join(frameworks) if frameworks else "no framework confidently detected"
-    has_routes = any(
-        "Route" in item["type"] or item["type"] == "Django View"
-        for item in insights.entry_points
-    )
+    has_routes = any(is_route_entry(item) for item in insights.entry_points)
     if kind in {RepositoryArchetype.LIBRARY, RepositoryArchetype.SDK}:
         focus = "its public APIs, core modules, and extension points"
     elif kind == RepositoryArchetype.CLI_TOOL or (
         any(item["type"] == "CLI Command" for item in insights.entry_points) and not has_routes
     ):
         focus = "its commands, execution paths, and supporting utilities"
-    elif any("Route" in item["type"] or item["type"] == "Django View" for item in insights.entry_points):
+    elif has_routes:
         focus = "its request handlers, application workflows, and data access"
     else:
         focus = "its primary entry points, core components, and dependency structure"

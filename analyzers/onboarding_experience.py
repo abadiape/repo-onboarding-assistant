@@ -9,6 +9,7 @@ from analyzers.constants import TOKEN_PREFIX_CHARS, TOP_K, TOP_K_WIDE
 from analyzers.architectural_insights import ArchitecturalInsights
 from analyzers.repository_relevance import classify_path
 from analyzers.route_display import is_django_regex_route, readable_django_pattern
+from analyzers.route_facts import is_route_entry
 from analyzers.technical_onboarding import local_import_paths
 from models.business_insights import BusinessInsights
 from models.models import RepositoryModel
@@ -147,15 +148,14 @@ def generate_onboarding_experience(
                         for item in entries)
             ):
                 flows.append(flow)
-        route_types = {"FastAPI Route", "Flask Route", "Django View", "Framework Route"}
         chosen_flow = next(
-            (flow for flow in flows if flow["entry_point"].get("type") in route_types),
+            (flow for flow in flows if is_route_entry(flow["entry_point"])),
             flows[0] if flows else None,
         )
         if chosen_flow:
             entry_evidence = chosen_flow["entry_point"]
         elif entries:
-            entry_evidence = next((item for item in entries if item.get("type") in route_types), entries[0])
+            entry_evidence = next((item for item in entries if is_route_entry(item)), entries[0])
     entry = (
         entry_evidence["file"] if entry_evidence
         else next((item.name for item in candidates if item.name in entry_paths), None)
