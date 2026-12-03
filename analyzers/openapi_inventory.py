@@ -7,9 +7,10 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from analyzers.constants import MAX_SPEC_BYTES as _MAX_SPEC_BYTES
+from analyzers.safe_io import safe_join, safe_read_bytes
 import yaml
 
-_MAX_SPEC_BYTES = 10_000_000
 _MARKER = re.compile(
     rb'(?m)(?:^|[\r\n{,])\s*(?:openapi|swagger)\s*:|"(?:openapi|swagger)"\s*:',
     re.IGNORECASE,
@@ -17,17 +18,10 @@ _MARKER = re.compile(
 _METHODS = {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
 
 
-def _looks_like_spec(path: Path) -> bool:
+def _looks_like_spec(path: Path, content: bytes) -> bool:
     if "openapi" in path.name.casefold() or "swagger" in path.name.casefold():
         return True
-    with path.open("rb") as source:
-        previous = b""
-        while chunk := source.read(65_536):
-            combined = previous + chunk
-            if _MARKER.search(combined):
-                return True
-            previous = combined[-128:]
-    return False
+    return _MARKER.search(content) is not None
 
 
 def _path_item(
@@ -80,17 +74,26 @@ def collect_openapi_inventory(root: Path, files: Iterable[Path]) -> dict[str, li
     endpoints: list[dict[str, Any]] = []
     warnings: list[str] = []
     for path in sorted(files):
-        source = path.relative_to(root).as_posix()
         try:
-            if not path.resolve().is_relative_to(root):
-                warnings.append(f"Skipped API candidate outside the repository: {source}.")
+            source = path.relative_to(root).as_posix()
+        except ValueError:
+            source = path.as_posix()
+            warnings.append(f"Skipped API candidate outside the repository: {source}.")
+            continue
+        safe_path = safe_join(root, source)
+        if safe_path is None:
+            warnings.append(f"Skipped API candidate outside the repository: {source}.")
+            continue
+        try:
+            content = safe_read_bytes(safe_path, _MAX_SPEC_BYTES + 1)
+            if content is None:
+                raise OSError
+            if not _looks_like_spec(safe_path, content):
                 continue
-            if not _looks_like_spec(path):
-                continue
-            if path.stat().st_size > _MAX_SPEC_BYTES:
+            if len(content) > _MAX_SPEC_BYTES:
                 warnings.append(f"API specification exceeds the size limit: {source}.")
                 continue
-            text = path.read_text(encoding="utf-8-sig")
+            text = content.decode("utf-8-sig")
             document = json.loads(text) if path.suffix.casefold() == ".json" else yaml.safe_load(text)
         except (OSError, UnicodeError, json.JSONDecodeError, yaml.YAMLError, RecursionError) as error:
             warnings.append(f"Could not read or parse API candidate {source}: {type(error).__name__}.")

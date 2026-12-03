@@ -6,12 +6,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from analyzers.constants import MAX_TEXT_BYTES, TOP_K
 from analyzers.domain_rules import (
     _CAPABILITY_DOMAINS,
     _CAPABILITY_RULES,
     _DOMAIN_RULES,
     _HIGH_VALUE_DOMAINS,
 )
+from analyzers.safe_io import safe_join, safe_read_text
 from analyzers.repository_relevance import (
     RepositoryArea,
     analyze_relevance,
@@ -42,7 +44,6 @@ _DOC_SUFFIXES = {".md", ".rst", ".txt", ".yaml", ".yml", ".json", ".toml", ".xml
 _MAX_EVIDENCE_FILES = 12
 
 
-_MAX_EVIDENCE_BYTES = 12_000
 
 
 def _tokens(value: str) -> set[str]:
@@ -91,11 +92,11 @@ def _documentation_evidence(model: RepositoryModel) -> list[tuple[str, str]]:
             "readme", "license",
         }:
             continue
-        try:
-            content = (Path(model.root_path) / relative_path).read_text(
-                encoding="utf-8", errors="replace"
-            )[:_MAX_EVIDENCE_BYTES]
-        except OSError:
+        path = safe_join(Path(model.root_path), relative_path)
+        if path is None:
+            continue
+        content = safe_read_text(path, MAX_TEXT_BYTES)
+        if content is None:
             continue
         documents.append((relative_path, content))
     return documents
@@ -285,7 +286,7 @@ def domain_learning_steps(
     if discovery.domains:
         names = (
             top_domain_names if top_domain_names is not None
-            else [item.name for item in discovery.domains[:5]]
+            else [item.name for item in discovery.domains[:TOP_K]]
         )
         if names:
             steps.append({
@@ -308,16 +309,16 @@ def domain_learning_steps(
         steps.append({
             "title": "Trace business-critical integrations",
             "detail": "Understand where the application crosses ownership boundaries to "
-            + ", ".join(critical[:5]) + ".",
+            + ", ".join(critical[:TOP_K]) + ".",
         })
     capability_names = (
         top_capability_names if top_capability_names is not None
-        else [item.name for item in discovery.capabilities[:5]]
+        else [item.name for item in discovery.capabilities[:TOP_K]]
     )
     if capability_names:
         steps.append({
             "title": "Follow important business workflows",
-            "detail": "Trace " + ", ".join(capability_names[:5])
+            "detail": "Trace " + ", ".join(capability_names[:TOP_K])
             + " before drilling into lower-level architecture.",
         })
     return steps

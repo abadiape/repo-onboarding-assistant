@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path, PurePosixPath
 
+from analyzers.constants import READ_TEXT_LIMIT
 from analyzers.repository_relevance import classify_path
 from models.models import RepositoryModel
 from models.symbols import Symbol
@@ -16,7 +17,7 @@ _GENERIC_WORDS = {
     "for", "global", "management", "native", "of", "orchestration", "ready", "the", "with",
 }
 _LIMIT = 30
-_READ_LIMIT = 200_000
+_READ_LIMIT = READ_TEXT_LIMIT
 
 
 def _words(text: str) -> set[str]:

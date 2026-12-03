@@ -5,6 +5,7 @@ from dataclasses import asdict
 from pathlib import PurePosixPath
 from typing import Any
 
+from analyzers.constants import TOP_K, TOP_K_LARGE, TOP_K_MEDIUM
 from analyzers.architectural_insights import (
     ArchitecturalInsights,
     analyze_architectural_insights,
@@ -279,7 +280,7 @@ def build_knowledge_hub(
         "overview": {
             "repository_name": model.repository_name,
             "purpose": purpose,
-            "business_focus": [item.name for item in actionable[:5]],
+            "business_focus": [item.name for item in actionable[:TOP_K]],
             "starting_areas": [item.name for item in starting_domains[:4]],
             "defer": domains.deferred_areas,
             "defer_guidance": (
@@ -288,7 +289,7 @@ def build_knowledge_hub(
             ),
         },
         "business_domains": [asdict(item) for item in insights.domain_impacts],
-        "critical_modules": [asdict(item) for item in insights.ranked_modules[:10]],
+        "critical_modules": [asdict(item) for item in insights.ranked_modules[:TOP_K_MEDIUM]],
         "architecture": {
             "description": architecture.description,
             "system_type": architecture.system_type,
@@ -317,10 +318,10 @@ def build_knowledge_hub(
         "learning_path": first_week_onboarding_plan(insights),
         "workflows": [asdict(item) for item in narrative.workflows],
         "visualizations": [
-            {"title": "Architecture relationships", "edges": relationships[:20],
+            {"title": "Architecture relationships", "edges": relationships[:TOP_K_LARGE],
              "omitted": max(0, len(relationships) - 20)},
             {"title": "Conceptual execution flow", "edges": flow_edges, "omitted": 0},
-            {"title": "Workflow associations", "edges": workflow_edges[:20],
+            {"title": "Workflow associations", "edges": workflow_edges[:TOP_K_LARGE],
              "omitted": max(0, len(workflow_edges) - 20)},
         ],
         "artifacts": artifact_names,

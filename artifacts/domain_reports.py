@@ -1,6 +1,7 @@
 """Domain reports."""
 from __future__ import annotations
 
+from analyzers.constants import TOP_K, TOP_K_MEDIUM
 from models.business_insights import BusinessInsights
 from models.domain_discovery import DomainDiscovery
 
@@ -26,7 +27,7 @@ def render_business_domains_markdown(
             "",
         ]
         if impact:
-            order = impact.learning_order[:5]
+            order = impact.learning_order[:TOP_K]
             lines += [
                 f"**Why it matters:** {impact.rationale}",
                 "",
@@ -56,7 +57,7 @@ def render_business_domains_markdown(
         else:
             lines += [
                 "**Related modules:** "
-                + (", ".join(f"`{name}`" for name in domain.modules[:5]) or "None detected"),
+                + (", ".join(f"`{name}`" for name in domain.modules[:TOP_K]) or "None detected"),
                 "",
             ]
         lines += [
@@ -76,7 +77,7 @@ def render_business_domains_markdown(
             "Prioritized choices are in `critical_modules.md`.",
             "",
         ]
-        for module in discovery.custom_modules[:10]:
+        for module in discovery.custom_modules[:TOP_K_MEDIUM]:
             owner = f"; inferred owner `{module.owner}`" if module.owner else ""
             lines.append(f"- `{module.name}` (`{module.path}`; {module.kind}{owner})")
         omitted = len(discovery.custom_modules) - min(len(discovery.custom_modules), 10)
@@ -97,7 +98,7 @@ def render_business_capabilities_markdown(discovery: DomainDiscovery) -> str:
         if capability.domains:
             lines.append(f"  - Domains: {', '.join(capability.domains)}")
         if capability.modules:
-            modules = capability.modules[:5]
+            modules = capability.modules[:TOP_K]
             remaining = len(capability.modules) - len(modules)
             suffix = f" (+{remaining} more in `domain_map.json`)" if remaining else ""
             lines.append(f"  - Modules: {', '.join(f'`{name}`' for name in modules)}{suffix}")
@@ -113,7 +114,7 @@ def render_business_capabilities_markdown(discovery: DomainDiscovery) -> str:
             ]
     if discovery.integrations:
         lines += ["", "## External integrations and ownership boundaries", ""]
-        for integration in discovery.integrations[:5]:
+        for integration in discovery.integrations[:TOP_K]:
             domains = f"; related domains: {', '.join(integration.domains)}" if integration.domains else ""
             lines.append(
                 f"- **{integration.name}** ({integration.priority} priority; "
@@ -160,7 +161,7 @@ def render_onboarding_priorities_markdown(
             priority["focus"] == "Trace important business capabilities"
             and top_capability_names is not None
         ):
-            detail = ", ".join(top_capability_names[:5]) or (
+            detail = ", ".join(top_capability_names[:TOP_K]) or (
                 "No capability was strongly matched to custom modules or integrations; validate workflows with a maintainer."
             )
         lines += [

@@ -1,6 +1,7 @@
 """Narrative repository reports."""
 from __future__ import annotations
 
+from analyzers.constants import TOP_K
 from models.business_insights import DomainImpact
 from models.business_narrative import BusinessNarrative
 
@@ -99,7 +100,7 @@ def render_repository_story_markdown(narrative: BusinessNarrative) -> str:
             if domain.modules:
                 components.append(
                     "repository modules: "
-                    + ", ".join(f"`{name}`" for name in domain.modules[:5])
+                    + ", ".join(f"`{name}`" for name in domain.modules[:TOP_K])
                 )
             if domain.integrations:
                 components.append(
@@ -227,7 +228,7 @@ def render_first_day_briefing_markdown(narrative: BusinessNarrative) -> str:
         )
     lines += ["", "## 3. Important Business Areas and Workflows", ""]
     if narrative.primary_domains:
-        for domain in narrative.primary_domains[:5]:
+        for domain in narrative.primary_domains[:TOP_K]:
             matched_module_count = len(domain.modules)
             module_match_text = (
                 "1 matched custom module"
@@ -242,7 +243,7 @@ def render_first_day_briefing_markdown(narrative: BusinessNarrative) -> str:
         lines.append("No business area has direct supporting evidence yet.")
     lines += ["", "## 4. Important Customizations", ""]
     if narrative.customizations:
-        for module in narrative.customizations[:5]:
+        for module in narrative.customizations[:TOP_K]:
             lines.append(
                 f"- **`{module.name}`** — {', '.join(module.domains) or 'business role unassigned'} "
                 f"(`{module.path}`)."

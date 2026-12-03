@@ -75,17 +75,42 @@ Ownership and framework package grouping use conventions and may be incomplete.
 Composer/npm lockfile names are grouped and deduplicated for drill-down; they
 indicate declared or locked packages, not necessarily installed packages.
 
+## Module Map
+
+| Module | Responsibility |
+| --- | --- |
+| `skills/onboarding_skill.py` | CLI and orchestration. `run_onboarding` chains `scan_phase` (repository to model), `analyze_phase` (returns an `AnalysisResult` NamedTuple), `render_phase` (artifacts built in memory) and `write_phase` (writes files and returns the registry). |
+| `analyzers/safe_io.py` | Guarded file access: `safe_join` rejects absolute paths, `..` segments, symlinked components and paths outside the root; `safe_read_bytes`/`safe_read_text` cap size and return `None` on failure. |
+| `analyzers/scan_io.py` | `ScanContext` (per-scan text cache and file index, optional `max_cache_bytes`), the `ContextVar`-backed `active_scan_context`, and `read_text_cached`/`read_json_cached`, so each manifest is read once per scan. |
+| `analyzers/repository_scan.py` | `scan_repository`; enforces the `MAX_FILES`/`MAX_TOTAL_BYTES` budget and records a warning instead of failing. |
+| `analyzers/constants.py` | Ignored directories and areas, read limits, and list caps shared across analyzers. |
+| `artifacts/labels.py` | `framework_label` and `relationship_label` shared by the dashboard and Knowledge Hub. |
+| `artifacts/escaping.py` | `escape_html` and `inline_code` used by the renderers. |
+
+Isolation: every `scan_repository` call creates its own `ScanContext`, so
+consecutive or concurrent scans of different roots never share cached text.
+
 ## Usage
 
 ```bash
 pip install -r requirements.txt
-python skills/onboarding_skill.py /path/to/repository
-python skills/onboarding_skill.py /path/to/repository --output-dir ./my-output
-python skills/onboarding_skill.py /path/to/repository --module-graph packages/my-package
+python -m skills.onboarding_skill /path/to/repository
+python -m skills.onboarding_skill /path/to/repository --output-dir ./my-output
+python -m skills.onboarding_skill /path/to/repository --module-graph packages/my-package
 ```
 
-Run these commands from the repository root. The module form
-`python -m skills.onboarding_skill` is also supported.
+Run these commands from the repository root. Use `--quiet` to suppress progress
+output or `--verbose` for debug diagnostics on stderr.
+
+To check that two runs produced the same artifacts, ignore the timestamp in
+`manifest.json`:
+
+```bash
+diff <(jq 'del(.generated_at)' run_a/manifest.json) <(jq 'del(.generated_at)' run_b/manifest.json)
+```
+
+The manifest also records output paths, so compare runs written to
+equally named directories or expect path differences.
 
 The optional `--module-graph` argument must match an area in the architecture
 map and produces `module_graph.mmd`. Overview and subsystem diagrams are capped

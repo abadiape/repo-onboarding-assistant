@@ -4,23 +4,22 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from analyzers.constants import (
+    CONFIG_FILES,
+    EVIDENCE_FILE_BYTES,
+    EVIDENCE_MAX_FILES,
+    EVIDENCE_TOTAL_CHARS,
+    IGNORED_AREAS,
+    SOURCE_SCAN_FILE_BYTES,
+    SOURCE_SCAN_MAX_CANDIDATES,
+    SOURCE_SCAN_TOTAL_BYTES,
+    TOP_K_MEDIUM,
+    TOP_K_WIDE,
+)
+from analyzers.safe_io import safe_join, safe_read_bytes
 from models.models import RepositoryModel
 
-_IGNORED_AREAS = {
-    "test", "tests", "docs", "examples", "example", "build", "dist",
-    "vendor", "node_modules", "outputs", "templates", ".github",
-}
-
-
-_DOC_EXTENSIONS = {".md", ".rst", ".txt"}
-
-
-_CONFIG_FILES = {
-    "package.json", "pyproject.toml", "requirements.txt", "requirements-dev.txt",
-    "composer.json", "pom.xml", "build.gradle", "build.gradle.kts", "cargo.toml",
-    "go.mod", "dockerfile", "docker-compose.yml", "docker-compose.yaml",
-    "compose.yml", "compose.yaml",
-}
+DOC_EXTENSIONS = {".md", ".rst", ".txt"}
 
 
 _CONFIG_EXTENSIONS = {
@@ -28,13 +27,13 @@ _CONFIG_EXTENSIONS = {
 }
 
 
-_IGNORED_CONTEXT_AREAS = {
+IGNORED_CONTEXT_AREAS = {
     "test", "tests", "example", "examples", "build", "dist", "vendor",
     "node_modules", "outputs", "templates",
 }
 
 
-_IMPORT_PATTERNS = (
+IMPORT_PATTERNS = (
     (re.compile(r"^\s*from\s+([.\w/]+)\s+import\b"), "imports"),
     (re.compile(r"^\s*import\s+([.\w/]+)(?:\s+as\b|$)"), "imports"),
     (re.compile(r"\bexport\b[^\n;]*?\bfrom\s*[\"']([^\"']+)[\"']"), "re-exports"),
@@ -44,19 +43,19 @@ _IMPORT_PATTERNS = (
 )
 
 
-def _parts(path: str) -> list[str]:
+def normalized_parts(path: str) -> list[str]:
     return [part.lower().replace("-", "_") for part in path.replace("\\", "/").split("/") if part]
 
 
-def _is_config_file(path: Path, kind: str) -> bool:
+def is_config_file(path: Path, kind: str) -> bool:
     return (
         kind == "manifest"
-        or path.name.lower() in _CONFIG_FILES
+        or path.name.lower() in CONFIG_FILES
         or (kind == "file" and path.suffix.lower() in _CONFIG_EXTENSIONS)
     )
 
 
-def _source_code_lines(content: str) -> list[tuple[int, str]]:
+def source_code_lines(content: str) -> list[tuple[int, str]]:
     code_lines = []
     quote_delimiter: str | None = None
     in_block_comment = False
@@ -95,7 +94,7 @@ def _source_code_lines(content: str) -> list[tuple[int, str]]:
     return code_lines
 
 
-def _read_model_sources(model: RepositoryModel) -> str:
+def read_model_sources(model: RepositoryModel) -> str:
     if not model.root_path:
         return ""
     root = Path(model.root_path).resolve()
@@ -103,33 +102,33 @@ def _read_model_sources(model: RepositoryModel) -> str:
     for file in model.files:
         relative = Path(file.path)
         name = relative.name.lower()
-        parts = _parts(file.path)
-        if set(parts) & _IGNORED_CONTEXT_AREAS:
+        parts = normalized_parts(file.path)
+        if set(parts) & IGNORED_CONTEXT_AREAS:
             continue
-        is_document = relative.suffix.lower() in _DOC_EXTENSIONS and (
+        is_document = relative.suffix.lower() in DOC_EXTENSIONS and (
             name.startswith("readme") or "architecture" in name or "design" in name or "docs" in parts
         )
         if (
-            (is_document or _is_config_file(relative, file.kind) or file.kind in {"ci", "docker"})
+            (is_document or is_config_file(relative, file.kind) or file.kind in {"ci", "docker"})
             and not relative.is_absolute()
             and ".." not in relative.parts
         ):
             selected.append(relative.as_posix())
     texts = []
-    for relative in sorted(set(selected))[:80]:
-        try:
-            path = (root / relative).resolve()
-            path.relative_to(root)
-            with path.open("rb") as source:
-                texts.append(source.read(32_000).decode("utf-8", errors="replace"))
-        except (OSError, ValueError):
+    for relative in sorted(set(selected))[:EVIDENCE_MAX_FILES]:
+        path = safe_join(root, relative)
+        if path is None:
             continue
-        if sum(map(len, texts)) >= 200_000:
+        content = safe_read_bytes(path, EVIDENCE_FILE_BYTES)
+        if content is None:
+            continue
+        texts.append(content.decode("utf-8", errors="replace"))
+        if sum(map(len, texts)) >= EVIDENCE_TOTAL_CHARS:
             break
-    return "\n".join(texts)[:200_000]
+    return "\n".join(texts)[:EVIDENCE_TOTAL_CHARS]
 
 
-def _read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
+def read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
     if not model.root_path:
         return {}
     root = Path(model.root_path).resolve()
@@ -138,17 +137,17 @@ def _read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
         relative = Path(file.path)
         if relative.is_absolute() or ".." in relative.parts:
             continue
-        parts = _parts(file.path)
-        if set(parts) & _IGNORED_CONTEXT_AREAS:
+        parts = normalized_parts(file.path)
+        if set(parts) & IGNORED_CONTEXT_AREAS:
             continue
-        if file.kind == "source" and not set(parts) & _IGNORED_AREAS:
+        if file.kind == "source" and not set(parts) & IGNORED_AREAS:
             selected.append(relative.as_posix())
             continue
         name = relative.name.lower()
-        is_document = relative.suffix.lower() in _DOC_EXTENSIONS and (
+        is_document = relative.suffix.lower() in DOC_EXTENSIONS and (
             name.startswith("readme") or "architecture" in name or "design" in name or "docs" in parts
         )
-        if is_document or _is_config_file(relative, file.kind) or file.kind in {"ci", "docker"}:
+        if is_document or is_config_file(relative, file.kind) or file.kind in {"ci", "docker"}:
             selected.append(relative.as_posix())
 
     selected_paths = set(selected)
@@ -157,7 +156,7 @@ def _read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
         (path for path in selected_paths if
          (Path(path).name.lower().startswith("readme") and len(Path(path).parts) == 1)
          or path in model.entry_points
-         or (len(Path(path).parts) == 1 and _is_config_file(Path(path), kinds[path]))),
+         or (len(Path(path).parts) == 1 and is_config_file(Path(path), kinds[path]))),
         key=lambda path: (len(Path(path).parts), path),
     )
     public = sorted(
@@ -167,9 +166,9 @@ def _read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
     )
     documentation = sorted(
         path for path in selected_paths - set(priority)
-        if Path(path).suffix.lower() in _DOC_EXTENSIONS
+        if Path(path).suffix.lower() in DOC_EXTENSIONS
     )
-    priority = list(dict.fromkeys([*priority, *public[:12], *documentation[:10]]))
+    priority = list(dict.fromkeys([*priority, *public[:TOP_K_WIDE], *documentation[:TOP_K_MEDIUM]]))
     remaining = set(selected) - set(priority)
     groups: dict[str, list[str]] = {}
     for path in sorted(remaining):
@@ -183,33 +182,32 @@ def _read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
 
     contents: dict[str, str] = {}
     total_bytes = 0
-    candidates = ordered[:120]
+    candidates = ordered[:SOURCE_SCAN_MAX_CANDIDATES]
     for index, relative in enumerate(candidates):
-        if total_bytes >= 400_000:
+        if total_bytes >= SOURCE_SCAN_TOTAL_BYTES:
             break
-        remaining = 400_000 - total_bytes
-        limit = min(24_000, remaining, max(1024, remaining // (len(candidates) - index)))
-        try:
-            path = (root / relative).resolve()
-            path.relative_to(root)
-            with path.open("rb") as source:
-                data = source.read(limit)
-        except (OSError, ValueError):
+        remaining = SOURCE_SCAN_TOTAL_BYTES - total_bytes
+        limit = min(SOURCE_SCAN_FILE_BYTES, remaining, max(1024, remaining // (len(candidates) - index)))
+        path = safe_join(root, relative)
+        if path is None:
+            continue
+        data = safe_read_bytes(path, limit)
+        if data is None:
             continue
         contents[relative] = data.decode("utf-8", errors="replace")
         total_bytes += len(data)
     return contents
 
 
-def _public_imports(path: str, content: str) -> list[tuple[int, str]]:
+def public_imports(path: str, content: str) -> list[tuple[int, str]]:
     name = Path(path).name
     if name not in {"__init__.py", "index.js", "index.ts"}:
         return []
     imports = []
-    for number, line in _source_code_lines(content):
+    for number, line in source_code_lines(content):
         if name != "__init__.py" and not re.search(r"\bexport\b", line):
             continue
-        for pattern, _ in _IMPORT_PATTERNS:
+        for pattern, _ in IMPORT_PATTERNS:
             match = pattern.search(line)
             if match:
                 imports.append((number, match.group(1)))

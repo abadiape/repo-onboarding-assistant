@@ -4,7 +4,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from analyzers.architecture_evidence import _IGNORED_AREAS, _parts, _source_code_lines
+from analyzers.constants import HEADER_SCAN_LINES, IGNORED_AREAS
+from analyzers.architecture_evidence import normalized_parts, source_code_lines
 from models.models import RepositoryModel
 
 _SERVICE_TERMS = {
@@ -37,30 +38,30 @@ _SERVICE_TERMS = {
 }
 
 
-def _external_facts(model: RepositoryModel, files: dict[str, str]) -> tuple[list[str], list[str]]:
+def external_facts(model: RepositoryModel, files: dict[str, str]) -> tuple[list[str], list[str]]:
     signals = [
         dependency.name for dependency in model.dependencies
         if dependency.scope == "runtime"
-        and not set(_parts(dependency.source)) & _IGNORED_AREAS
+        and not set(normalized_parts(dependency.source)) & IGNORED_AREAS
         and not re.search(r"(?:^|[._-])(?:example|sample|test|dev|development|local|optional)(?:[._-]|$)", Path(dependency.source).name, re.IGNORECASE)
     ]
     kinds = {file.path: file.kind for file in model.files}
     for path, content in files.items():
         name = Path(path).name.lower()
-        if set(_parts(path)) & _IGNORED_AREAS or re.search(
+        if set(normalized_parts(path)) & IGNORED_AREAS or re.search(
             r"(?:^|[._-])(?:example|sample|test|dev|development|local|optional)(?:[._-]|$)", name
         ):
             continue
         if kinds.get(path) == "source":
             original_lines = content.splitlines()
             signals.extend(
-                line for number, line in _source_code_lines(content)
+                line for number, line in source_code_lines(content)
                 if re.search(r"^\s*(?:from|import|using|use)\b|\b(?:import|require)\s*\(", line)
                 and not original_lines[number - 1][:1].isspace()
             )
             continue
         if name in {"compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml"}:
-            preamble = "\n".join(line for line in content.splitlines()[:5] if line.lstrip().startswith("#"))
+            preamble = "\n".join(line for line in content.splitlines()[:HEADER_SCAN_LINES] if line.lstrip().startswith("#"))
             if re.search(r"\b(?:development|dev|example|sample|optional)\b", preamble, re.IGNORECASE):
                 continue
             service_blocks: list[list[str]] = []
@@ -127,12 +128,12 @@ def _external_facts(model: RepositoryModel, files: dict[str, str]) -> tuple[list
     return sorted(services), sorted(stores)
 
 
-def _optional_integrations(model: RepositoryModel) -> list[str]:
+def find_optional_integrations(model: RepositoryModel) -> list[str]:
     found: dict[tuple[str, str, str, str], set[str]] = {}
     for dependency in model.dependencies:
         if not (dependency.scope == "optional" or dependency.scope.startswith("optional:")):
             continue
-        if set(_parts(dependency.source)) & _IGNORED_AREAS or re.search(
+        if set(normalized_parts(dependency.source)) & IGNORED_AREAS or re.search(
             r"(?:^|[._-])(?:example|sample|test|dev|development|local)(?:[._-]|$)",
             Path(dependency.source).name, re.IGNORECASE,
         ):

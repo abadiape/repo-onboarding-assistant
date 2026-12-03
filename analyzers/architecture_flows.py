@@ -1,11 +1,12 @@
 """Architecture flows."""
 from __future__ import annotations
 
-from analyzers.architecture_components import _source_owner
+from analyzers.constants import TOP_K_LARGE
+from analyzers.architecture_components import source_owner
 from models.architecture_model import ArchitectureComponent, ArchitectureRelationship
 
 
-def _execution_flows(
+def derive_execution_flows(
     components: list[ArchitectureComponent],
     relationships: list[ArchitectureRelationship],
     entry_points: list[str],
@@ -43,7 +44,7 @@ def _execution_flows(
     ]
     entry_owners = [
         owner.id for entry in entry_points
-        for owner in [_source_owner(entry, components)]
+        for owner in [source_owner(entry, components)]
         if owner and outgoing.get(owner.id)
     ]
     if not entry_owners:
@@ -84,7 +85,7 @@ def _execution_flows(
         for edge in next_edges:
             walk(edge.target, [*ids, edge.target], [*relations, edge], root_paths)
 
-    for root in roots[:20]:
+    for root in roots[:TOP_K_LARGE]:
         root_paths: list[tuple[list[str], list[ArchitectureRelationship]]] = []
         walk(root, [root], [], root_paths)
         paths.extend(root_paths)

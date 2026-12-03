@@ -3,6 +3,7 @@
 # ruff: noqa: PLC0414
 from __future__ import annotations
 
+from analyzers.constants import TOP_K
 from analyzers.narrative_workflows import (
     _FLOW_ORDER,
     _business_flow,
@@ -116,14 +117,14 @@ def generate_business_narrative(
         customized_domains=sorted(
             (item for item in primary_domains if item.modules),
             key=lambda item: (-len(item.modules), item.name.casefold()),
-        )[:5],
+        )[:TOP_K],
         narrative_insights=_narrative_insights(primary_domains, insights),
         business_flow=business_flow,
-        notable_patterns=architecture.detected_patterns[:5],
+        notable_patterns=architecture.detected_patterns[:TOP_K],
         customizations=customizations,
         workflows=workflows,
-        critical_integrations=insights.critical_integrations[:5],
-        recommendations=insights.recommendations[:5],
+        critical_integrations=insights.critical_integrations[:TOP_K],
+        recommendations=insights.recommendations[:TOP_K],
         first_week=first_week,
     )
 
@@ -231,7 +232,7 @@ def _prioritized_customizations(
         ranked = insights.ranked_modules
 
     customizations = []
-    for item in ranked[:5]:
+    for item in ranked[:TOP_K]:
         discovered = discovered_modules.get(item.name)
         domains = item.domains
         capabilities = [

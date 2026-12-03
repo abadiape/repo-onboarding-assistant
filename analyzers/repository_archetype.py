@@ -5,6 +5,7 @@ import json
 import re
 from pathlib import Path
 
+from analyzers.constants import ARCHETYPE_EXCERPT_CHARS, ARCHETYPE_READ_CHARS
 from analyzers.repository_relevance import relevant_model
 from models.models import RepositoryModel
 from models.repository_archetype import ArchetypeCandidate, ArchetypeResult
@@ -21,7 +22,7 @@ def _sources(model: RepositoryModel) -> list[tuple[str, str]]:
         if not path.is_file():
             continue
         try:
-            text = path.read_text(encoding="utf-8", errors="replace")[:16000]
+            text = path.read_text(encoding="utf-8", errors="replace")[:ARCHETYPE_READ_CHARS]
         except OSError as exc:
             raise OSError(f"Could not read archetype evidence from {path}: {exc}") from exc
         if name.endswith(".json"):
@@ -102,7 +103,7 @@ def analyze_repository_archetype(model: RepositoryModel) -> ArchetypeResult:
             # Multiple documents often repeat the same description.
             if match and not any(pattern == entry[0] for entry in seen.setdefault(kind, [])):
                 seen[kind].append((pattern, source))
-                excerpt = _readme_evidence(text, match) if source == "README summary" else match.group(0)[:120].strip()
+                excerpt = _readme_evidence(text, match) if source == "README summary" else match.group(0)[:ARCHETYPE_EXCERPT_CHARS].strip()
                 add(kind, weight, f"{source}: {excerpt}")
     magento = next(
         (dependency for dependency in model.dependencies

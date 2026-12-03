@@ -6,41 +6,41 @@ import re
 from pathlib import Path
 
 from analyzers.architecture_concepts import (
-    _concept_for,
-    _concept_for_class,
-    _concept_for_module,
-    _framework_key,
+    concept_for,
+    concept_for_class,
+    concept_for_module,
+    framework_key,
 )
+from analyzers.constants import IGNORED_AREAS
 from analyzers.architecture_evidence import (
-    _IGNORED_AREAS,
-    _parts,
-    _public_imports,
-    _source_code_lines,
+    normalized_parts,
+    public_imports,
+    source_code_lines,
 )
 from models.architecture_model import ArchitectureComponent
 from models.models import RepositoryModel
 
-_CLASS_DECLARATION = re.compile(
+CLASS_DECLARATION = re.compile(
     r"^\s*(?:(?:export|default|public|private|internal|abstract|final|sealed|static|data|open|pub|partial)\s+)*(?:class|interface|struct|record|trait|enum|type)\s+([A-Z][A-Za-z0-9_]*)",
     re.MULTILINE,
 )
 
 
-def _discover_components(
+def discover_components(
     model: RepositoryModel, source_files: dict[str, str] | None = None, *, include_features: bool = True
 ) -> list[ArchitectureComponent]:
-    framework = _framework_key(model)
+    framework = framework_key(model)
     evidence: dict[str, set[str]] = {}
     definitions: dict[str, tuple[str, str, str, str]] = {}
-    path_parts = {part for path in model.directories for part in _parts(path)}
+    path_parts = {part for path in model.directories for part in normalized_parts(path)}
     runtime_layout = bool(path_parts & {"runtime", "registries", "registry", "plugins", "skills", "artifacts"})
 
     for directory in model.directories:
-        parts = _parts(directory)
-        if not parts or set(parts) & _IGNORED_AREAS:
+        parts = normalized_parts(directory)
+        if not parts or set(parts) & IGNORED_AREAS:
             continue
         for index, part in enumerate(parts):
-            concept = _concept_for(part, framework, runtime_layout)
+            concept = concept_for(part, framework, runtime_layout)
             if concept:
                 name, component_type, subsystem, description = concept
                 definitions[name] = (component_type, subsystem, description, part)
@@ -53,10 +53,10 @@ def _discover_components(
         if parent:
             children_by_parent.setdefault(parent, set()).add(child.lower())
     for directory in sorted(directories) if include_features else []:
-        parts = _parts(directory)
-        if not parts or set(parts) & _IGNORED_AREAS:
+        parts = normalized_parts(directory)
+        if not parts or set(parts) & IGNORED_AREAS:
             continue
-        if _concept_for(parts[-1], framework, runtime_layout):
+        if concept_for(parts[-1], framework, runtime_layout):
             continue
         children = children_by_parent.get(directory, set())
         layers = {"controller", "controllers", "service", "services", "repository", "repositories", "domain"}
@@ -71,15 +71,15 @@ def _discover_components(
     for path, content in (source_files or {}).items():
         if not any(file.path == path and file.kind == "source" for file in model.files):
             continue
-        module_concept = _concept_for_module(Path(path).stem, framework)
+        module_concept = concept_for_module(Path(path).stem, framework)
         if module_concept:
             name, component_type, subsystem, description = module_concept
             definitions[name] = (component_type, subsystem, description, Path(path).stem)
             evidence.setdefault(name, set()).add(path)
-        source_lines = _source_code_lines(content)
+        source_lines = source_code_lines(content)
         code = "\n".join(line for _, line in source_lines)
-        for class_name in _CLASS_DECLARATION.findall(code):
-            concept = _concept_for_class(class_name, framework)
+        for class_name in CLASS_DECLARATION.findall(code):
+            concept = concept_for_class(class_name, framework)
             if concept:
                 name, component_type, subsystem, description = concept
                 definitions[name] = (component_type, subsystem, description, class_name)
@@ -89,8 +89,8 @@ def _discover_components(
     for path, content in (source_files or {}).items():
         if path not in source_paths:
             continue
-        for _, import_path in _public_imports(path, content):
-            targets = _import_candidates(import_path, path, source_paths)
+        for _, import_path in public_imports(path, content):
+            targets = import_candidates(import_path, path, source_paths)
             if len(targets) != 1:
                 continue
             target = targets[0]
@@ -131,7 +131,7 @@ def _discover_components(
     ]
 
 
-def _component_owner(
+def component_owner(
     path: str, components: list[ArchitectureComponent]
 ) -> ArchitectureComponent | None:
     normalized_path = path.replace("\\", "/").strip("/")
@@ -152,7 +152,7 @@ def _component_owner(
     return best[0] if len(best) == 1 else None
 
 
-def _source_owner(
+def source_owner(
     path: str, components: list[ArchitectureComponent]
 ) -> ArchitectureComponent | None:
     normalized_path = path.replace("\\", "/").strip("/")
@@ -168,7 +168,7 @@ def _source_owner(
         best = [component for length, component in directory_matches if length == best_length]
         if len(best) == 1:
             return best[0]
-    module_concept = _concept_for_module(Path(path).stem)
+    module_concept = concept_for_module(Path(path).stem)
     if module_concept:
         component = next(
             (item for item in components if item.name == module_concept[0]),
@@ -176,19 +176,19 @@ def _source_owner(
         )
         if component:
             return component
-    return _component_owner(path, components)
+    return component_owner(path, components)
 
 
-def _component_aliases(component: ArchitectureComponent) -> list[str]:
+def component_aliases(component: ArchitectureComponent) -> list[str]:
     candidates = [component.name]
     for location in component.locations:
         path = Path(location)
         if not path.suffix:
-            concept = _concept_for(path.name.lower(), None, False)
+            concept = concept_for(path.name.lower(), None, False)
             if concept and concept[0] == component.name:
                 candidates.append(location)
         else:
-            concept = _concept_for_module(path.stem)
+            concept = concept_for_module(path.stem)
             if concept and concept[0] == component.name:
                 candidates.append(location)
     aliases: set[str] = set()
@@ -209,11 +209,11 @@ def _component_aliases(component: ArchitectureComponent) -> list[str]:
     return sorted(aliases, key=lambda value: (-len(value), value))
 
 
-def _alias_pattern(alias: str) -> str:
+def alias_pattern(alias: str) -> str:
     return r"(?<!\w)" + re.escape(alias).replace(r"\ ", r"[\s_-]+") + r"(?!\w)"
 
 
-def _import_candidates(import_path: str, source_path: str, source_paths: set[str]) -> list[str]:
+def import_candidates(import_path: str, source_path: str, source_paths: set[str]) -> list[str]:
     if import_path.startswith(("./", "../")):
         module_path = posixpath.normpath(posixpath.join(posixpath.dirname(source_path), import_path))
         if Path(module_path).suffix in {".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs"}:
@@ -248,14 +248,14 @@ def _import_candidates(import_path: str, source_path: str, source_paths: set[str
     return sorted(path for score, path in candidates if score == best_score)
 
 
-def _target_component(
+def target_component(
     import_path: str, source_path: str, components: list[ArchitectureComponent],
     source_paths: set[str],
 ) -> ArchitectureComponent | None:
     owners = {
         component.id: component
-        for path in _import_candidates(import_path, source_path, source_paths)
-        for component in [_source_owner(path, components)]
+        for path in import_candidates(import_path, source_path, source_paths)
+        for component in [source_owner(path, components)]
         if component is not None
     }
     return next(iter(owners.values())) if len(owners) == 1 else None

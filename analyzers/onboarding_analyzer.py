@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from analyzers.constants import TOP_K, TOP_K_WIDE
 from analyzers.repository_relevance import aggregate_dependencies, relevant_model
 from models.architecture_model import ArchitectureModel
 from models.models import RepositoryModel
@@ -50,7 +51,7 @@ def analyze_inventory(
 
     if architecture and architecture.layers:
         summary += " Inferred architectural layers: " + ", ".join(
-            layer.name for layer in architecture.layers[:5]
+            layer.name for layer in architecture.layers[:TOP_K]
         ) + "."
     if architecture and architecture.repository_relevance.areas:
         areas = architecture.repository_relevance.areas
@@ -114,7 +115,7 @@ def _files_to_read_first(inv: RepositoryModel) -> list[str]:
     for entry in inv.entry_points:
         if entry not in ordered:
             ordered.append(entry)
-    return ordered[:12]
+    return ordered[:TOP_K_WIDE]
 
 
 def _learning_path(inv: RepositoryModel, files_first: list[str]) -> list[dict]:

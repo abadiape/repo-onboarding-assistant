@@ -1,6 +1,7 @@
 """Business reports."""
 from __future__ import annotations
 
+from analyzers.constants import TOP_K
 from models.architecture_model import ArchitectureModel
 from models.business_insights import BusinessInsights
 
@@ -174,7 +175,7 @@ def render_business_insights_markdown(insights: BusinessInsights) -> str:
     high_domains = [
         item for item in insights.domain_impacts
         if item.business_impact in {"Critical", "High"}
-    ][:5]
+    ][:TOP_K]
     if high_domains:
         lines += ["## Highest-value areas to understand", ""]
         for domain in high_domains:
@@ -193,7 +194,7 @@ def render_business_insights_markdown(insights: BusinessInsights) -> str:
         lines.append("")
     if insights.critical_integrations:
         lines += ["## Business-critical integrations", ""]
-        for integration in insights.critical_integrations[:5]:
+        for integration in insights.critical_integrations[:TOP_K]:
             domain_list = ", ".join(integration["domains"]) or "unassigned domain"
             lines.append(
                 f"- **{integration['name']}** crosses an inferred {integration['ownership_boundary']} "
@@ -216,7 +217,7 @@ def render_business_insights_markdown(insights: BusinessInsights) -> str:
     ]
     if actionable_capabilities:
         lines += ["## Business capabilities to trace", ""]
-        for capability in actionable_capabilities[:5]:
+        for capability in actionable_capabilities[:TOP_K]:
             domains = ", ".join(capability.domains) or "domain not confidently assigned"
             modules = ", ".join(capability.modules[:4]) or "follow the relevant workflow"
             lines.append(f"- **{capability.name}** ({domains}): start with {modules}.")

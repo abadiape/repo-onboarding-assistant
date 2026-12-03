@@ -7,6 +7,7 @@ import sys
 from collections import Counter, defaultdict
 from functools import lru_cache
 
+from analyzers.constants import TOP_K
 from models.models import RepositoryModel
 
 FRAMEWORKS = frozenset({"django", "fastapi", "flask", "pytest", "graphene", "graphql"})
@@ -110,7 +111,7 @@ def resolution_gap_report(model: RepositoryModel, top_n: int = 25) -> dict[str, 
             for name, count in sorted(names.items(), key=lambda item: (-item[1], item[0]))[:top_n]
         ],
         "top_unresolved_repository_symbols": [
-            {"callee_name": name, "count": count, "candidate_count": len(ids), "candidate_ids": list(ids[:5])}
+            {"callee_name": name, "count": count, "candidate_count": len(ids), "candidate_ids": list(ids[:TOP_K])}
             for (name, ids), count in sorted(candidates.items(), key=lambda item: (-item[1], item[0]))[:top_n]
         ],
     }

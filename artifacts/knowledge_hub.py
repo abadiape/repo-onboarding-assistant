@@ -5,36 +5,23 @@ from __future__ import annotations
 
 import re
 import textwrap
-from html import escape
 from pathlib import Path
 from string import Template
 from typing import Any
 from urllib.parse import quote
 
+from analyzers.constants import TOP_K, TOP_K_MEDIUM, TOP_K_WIDE
+from artifacts.escaping import escape_html as _e
+from artifacts.escaping import inline_code
 from artifacts.knowledge_hub_data import build_knowledge_hub as build_knowledge_hub
 from artifacts.knowledge_hub_data import format_evidence_scope
+from artifacts.labels import framework_label, relationship_label
 from models.repository_archetype import RepositoryArchetype
 
-
-_RELATIONSHIP_LABELS = {
-    "BINDS_IMPLEMENTATION": "Implementation bindings",
-    "CONFIGURES_URLCONF": "URL configuration",
-    "DECLARES_ROUTE": "Route declarations",
-    "DEPENDS_ON_PROVIDER": "Provider dependencies",
-    "HANDLES_ROUTE": "Route handlers",
-    "INCLUDES_ROUTER": "Router inclusions",
-    "PARAMETRIZES_TEST": "Parameterized tests",
-    "REGISTERS_COMPONENT": "Component registrations",
-    "USES_FIXTURE": "Fixture uses",
-}
 
 _RELATIONSHIP_DISPLAY_LIMIT = 100
 _LAYER_COMPONENT_LIMIT = 100
 _LARGE_ARTIFACT_BYTES = 25 * 1024 * 1024
-
-
-def _e(value: object) -> str:
-    return escape(str(value), quote=True)
 
 
 def _artifact_size(size: object) -> str:
@@ -75,15 +62,6 @@ def _confidence_badge(confidence: float) -> str:
     return f'<span class="badge{level}">Confidence: {_e(percentage)}</span>'
 
 
-def _inline_code(value: str) -> str:
-    parts = re.split(r"(`[^`]+`)", value)
-    return "".join(
-        f"<code>{_e(part[1:-1])}</code>" if part.startswith("`") and part.endswith("`")
-        else _e(part)
-        for part in parts
-    )
-
-
 def _evidence_summary(records: list[dict[str, Any]], name_key: str) -> str:
     """Show one representative of each source type without truncating names."""
     examples = {}
@@ -97,18 +75,6 @@ def _evidence_summary(records: list[dict[str, Any]], name_key: str) -> str:
         for kind in ("module", "artifact", "flow", "symbol", "entry_point", "hotspot", "archetype")
         if kind in examples
     ) or "None"
-
-
-def _relationship_label(relationship_type: str) -> str:
-    return _RELATIONSHIP_LABELS.get(
-        relationship_type,
-        relationship_type.replace("_", " ").lower().capitalize(),
-    )
-
-
-def _framework_label(name: str) -> str:
-    labels = {"fastapi": "FastAPI", "pytest": "pytest"}
-    return labels.get(name.casefold(), name.replace("_", " ").replace("-", " ").title())
 
 
 _DJANGO_NAMED_GROUP = re.compile(r"\(\?P<([A-Za-z_]\w*)>(?:\\.|[^()])+\)")
@@ -193,7 +159,7 @@ def _architecture_layer_card(
             ) + '</ul>'
 
         visible = members[:_LAYER_COMPONENT_LIMIT]
-        body = component_list(visible[:5])
+        body = component_list(visible[:TOP_K])
         if len(visible) > 5:
             body += (
                 f'<details class="layer-more"><summary>Show {len(visible) - 5} more components</summary>'
@@ -278,7 +244,7 @@ def _framework_relationship_groups(
             entries.append(
                 f'<li data-relationship-index="{item_index}">'
                 + '<details class="relationship-item"><summary>'
-                + '<strong>' + _e(_relationship_label(relationship_type)) + ':</strong> '
+                + '<strong>' + _e(relationship_label(relationship_type, plural=True)) + ':</strong> '
                 + _e(item.get("source_name") or item["source_id"]) + ' → '
                 + _e(item.get("target_name") or item["target_id"])
                 + '</summary>'
@@ -302,7 +268,7 @@ def _framework_relationship_groups(
             )
         groups.append(
             '<details class="relationship-type-group" open><summary>'
-            + f'{_e(_relationship_label(relationship_type))} ({len(group_items)})</summary>'
+            + f'{_e(relationship_label(relationship_type, plural=True))} ({len(group_items)})</summary>'
             + f'<ul id="{list_id}">{"".join(entries)}</ul>{button}'
             + _relationship_limit_notice(
                 len(entries), len(group_items), artifact,
@@ -587,7 +553,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             '<p class="notice">These are the repository’s own claims, not verified behavior. '
             'Source-name matches are investigation leads and do not establish that a claim is implemented, '
             'complete, active, or applicable to this repository.</p>'
-            + ('<div class="grid">' + "".join(feature_card(item) for item in supported_leads[:5]) + '</div>'
+            + ('<div class="grid">' + "".join(feature_card(item) for item in supported_leads[:TOP_K]) + '</div>'
                if supported_leads else "")
             + (f'<details class="block"><summary>Show {len(supported_leads) - 5} more claims with source leads</summary>'
                '<div class="grid">' + "".join(feature_card(item) for item in supported_leads[5:]) + '</div></details>'
@@ -705,7 +671,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         + '<div class="stack">'
         + ("".join(
             f'<article class="card"><h3>Stage {index}: {_e(stage["title"])}</h3>'
-            f'<p>{_inline_code(stage["objective"])}</p>'
+            f'<p>{inline_code(stage["objective"])}</p>'
             + "".join(f'<p>{_e(text)}</p>' for text in stage_guidance.get(index - 1, []))
             + (f'<strong>Read:</strong>{reading_list(stage["recommended_files"])}'
                if stage["recommended_files"] else "")
@@ -762,7 +728,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             f'<article class="card"><h4>{_e(item["title"])}</h4>'
             f'<p>{_e(item["purpose"])}</p>'
             + _representative_path(item.get("representative_path", []), "Path")
-            + '</article>' for item in static_flows[:5]
+            + '</article>' for item in static_flows[:TOP_K]
         )
         + '</div><p><a href="#arch-architectural-flows">Explore representative static call paths in Architecture &amp; Evidence</a></p></div>'
     ) if static_flows else ""
@@ -824,7 +790,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
            f'<p><strong>Start with:</strong> <code>{_e(item["source_locations"][0])}</code> '
            '(matched by path name; confirm relevance).</p>'
            if item.get("source_locations") else "")
-        + (f'<p><strong>Learning order:</strong> {_e(", ".join(item["learning_order"][:5]))}</p>'
+        + (f'<p><strong>Learning order:</strong> {_e(", ".join(item["learning_order"][:TOP_K]))}</p>'
            if item["learning_order"] else "")
         + ('<p><strong>Related source files:</strong> '
            + ", ".join(f'<code>{_e(path)}</code>' for path in item["source_locations"][1:]) + '</p>'
@@ -856,7 +822,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
            + ", ".join(f'<code>{_e(location)}</code>' for location in item["locations"][:2]) + '</p>'
            if item.get("locations") else "")
         + '</article>'
-        for item in architecture["components"][:12]
+        for item in architecture["components"][:TOP_K_WIDE]
     ) or '<p class="empty">No major components were inferred.</p>'
     if len(architecture["components"]) > 12:
         reference = (
@@ -870,13 +836,13 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         components += f'<p class="notice">Showing 12 of {len(architecture["components"])} components. {reference}</p>'
     week = "".join(
         f'<article class="card day"><span>{"Step" if technical else "Day"} {index}</span><div>'
-        f'<h3>{_e(day["title"])}</h3><p>{_inline_code(day["detail"])}</p></div></article>'
+        f'<h3>{_e(day["title"])}</h3><p>{inline_code(day["detail"])}</p></div></article>'
         for index, day in enumerate(days, 1)
     )
     workflows = "".join(
         f'<article class="card"><h3>{_e(item["name"])}</h3><p>{_e(item["purpose"])}</p>'
         f'<p><strong>Associated domains:</strong> {_e(", ".join(item["domains"]) or "Not inferred")}</p>'
-        + (f'<p><strong>Modules:</strong> {_e(", ".join(item["modules"][:5]))}</p>'
+        + (f'<p><strong>Modules:</strong> {_e(", ".join(item["modules"][:TOP_K]))}</p>'
            if item["modules"] else "")
         + '</article>'
         for item in hub["workflows"]
@@ -930,14 +896,14 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
                 + _list([
                     f'{", ".join(item.get("http_methods", [])) or "Method not inferred"} '
                     f'{item.get("route") or "Path not inferred"} — {item["symbol"]} ({item["file"]})'
-                    for item in route_entries[:5]
+                    for item in route_entries[:TOP_K]
                 ], "")
                 + '<p><a href="#core-concepts">Explore all detected routes</a></p></article>'
             )
         elif entry_points:
             route_summary = (
                 '<article class="card"><h3>Detected entry points</h3>'
-                + _list([f'{item["symbol"]} ({item["file"]})' for item in entry_points[:5]], "")
+                + _list([f'{item["symbol"]} ({item["file"]})' for item in entry_points[:TOP_K]], "")
                 + '<p><a href="#arch-entry-points">Explore entry point evidence</a></p></article>'
             )
         overview_cards = (
@@ -1054,13 +1020,13 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         + (f'<p><strong>Methods:</strong> {_e(", ".join(item["http_methods"]))}</p>' if item.get("http_methods") else "")
         + (f'<p><strong>Framework:</strong> {_e(item["framework"])}</p>' if item.get("framework") else "")
         + '</article>'
-        for item in architecture.get("entry_points", [])[:12]
+        for item in architecture.get("entry_points", [])[:TOP_K_WIDE]
     )
     critical_component_cards = "".join(
         '<article class="card"><h3>' + _e(item["symbol"]) + '</h3>'
         + (f'<p><strong>File:</strong> {_e(item["file"])}</p>' if item.get("file") else "")
         + f'<p>{_e(item["reason"])}</p></article>'
-        for item in architecture.get("critical_components", [])[:10]
+        for item in architecture.get("critical_components", [])[:TOP_K_MEDIUM]
     )
     hotspot_cards = "".join(
         '<article class="card"><h3>' + _e(item["symbol"]) + '</h3>'
@@ -1074,7 +1040,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         if item.get("kind") == "symbol"
     )
     resolved_flow_cards = _execution_flow_cards(
-        architecture.get("resolved_execution_flows", [])[:12]
+        architecture.get("resolved_execution_flows", [])[:TOP_K_WIDE]
     )
     architectural_flow_cards = "".join(
         f'<article class="card"><h3>{_e(item["title"])}</h3>'
@@ -1323,7 +1289,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         scope = format_evidence_scope(group["scope_counts"]) if group.get("scope_counts") else ""
         framework_cards.append(
             '<details class="card framework-card"><summary><strong>'
-            + _e(_framework_label(framework)) + '</strong><span>'
+            + _e(framework_label(framework)) + '</strong><span>'
             + f'{_e(total)} relationships'
             + (f' · {_e(scope)}' if scope else "")
             + '</span></summary><div class="framework-content">'

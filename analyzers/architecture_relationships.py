@@ -5,21 +5,21 @@ import re
 from pathlib import Path
 
 from analyzers.architecture_components import (
-    _CLASS_DECLARATION,
-    _alias_pattern,
-    _component_aliases,
-    _component_owner,
-    _source_owner,
-    _target_component,
+    CLASS_DECLARATION,
+    alias_pattern,
+    component_aliases,
+    component_owner,
+    source_owner,
+    target_component,
 )
-from analyzers.architecture_concepts import _concept_for_class
+from analyzers.architecture_concepts import concept_for_class
+from analyzers.constants import IGNORED_AREAS
 from analyzers.architecture_evidence import (
-    _DOC_EXTENSIONS,
-    _IGNORED_AREAS,
-    _IGNORED_CONTEXT_AREAS,
-    _IMPORT_PATTERNS,
-    _parts,
-    _source_code_lines,
+    DOC_EXTENSIONS,
+    IGNORED_CONTEXT_AREAS,
+    IMPORT_PATTERNS,
+    normalized_parts,
+    source_code_lines,
 )
 from models.architecture_model import ArchitectureComponent, ArchitectureRelationship
 from models.models import RepositoryModel
@@ -122,7 +122,7 @@ def _add_relationship(
         relationship.evidence.append(evidence)
 
 
-def _discover_relationships(
+def discover_relationships(
     model: RepositoryModel,
     components: list[ArchitectureComponent],
     framework: str | None,
@@ -174,12 +174,12 @@ def _discover_relationships(
         target = symbols_by_id.get(relationship.target_id)
         if not source or not target or source.path not in source_paths or target.path not in source_paths:
             continue
-        if set(_parts(source.path)) & (_IGNORED_AREAS | _IGNORED_CONTEXT_AREAS):
+        if set(normalized_parts(source.path)) & (IGNORED_AREAS | IGNORED_CONTEXT_AREAS):
             continue
-        if set(_parts(target.path)) & (_IGNORED_AREAS | _IGNORED_CONTEXT_AREAS):
+        if set(normalized_parts(target.path)) & (IGNORED_AREAS | IGNORED_CONTEXT_AREAS):
             continue
-        owner = _source_owner(source.path, components)
-        target_owner = _source_owner(target.path, components)
+        owner = source_owner(source.path, components)
+        target_owner = source_owner(target.path, components)
         if owner and target_owner:
             for evidence in relationship.evidence:
                 _add_relationship(
@@ -190,13 +190,13 @@ def _discover_relationships(
     for path, content in files.items():
         if path not in source_paths:
             continue
-        owner = _source_owner(path, components)
+        owner = source_owner(path, components)
         if owner is None:
             continue
-        source_lines = _source_code_lines(content)
+        source_lines = source_code_lines(content)
         code = "\n".join(line for _, line in source_lines)
-        for class_name in _CLASS_DECLARATION.findall(code):
-            class_concept = _concept_for_class(class_name, framework)
+        for class_name in CLASS_DECLARATION.findall(code):
+            class_concept = concept_for_class(class_name, framework)
             symbol_owner = (
                 components_by_name.get(class_concept[0])
                 if class_concept else None
@@ -204,12 +204,12 @@ def _discover_relationships(
             class_owners.setdefault(class_name, {})[symbol_owner.id] = symbol_owner
 
         for line_number, line in source_lines:
-            for pattern, relation_type in _IMPORT_PATTERNS:
+            for pattern, relation_type in IMPORT_PATTERNS:
                 match = pattern.search(line)
                 if not match:
                     continue
                 imported_path = match.group(1)
-                target = _target_component(imported_path, path, components, source_paths)
+                target = target_component(imported_path, path, components, source_paths)
                 if target:
                     _add_relationship(
                         found,
@@ -225,10 +225,10 @@ def _discover_relationships(
     for path, content in files.items():
         if path not in source_paths:
             continue
-        owner = _source_owner(path, components)
+        owner = source_owner(path, components)
         if owner is None:
             continue
-        for line_number, line in _source_code_lines(content):
+        for line_number, line in source_code_lines(content):
             if re.match(r"\s*(?:from\s+\S+\s+import|import\s+)", line):
                 continue
             for class_name, targets in class_owners.items():
@@ -249,7 +249,7 @@ def _discover_relationships(
                         relation_type, confidence = "constructs", 0.84
                     elif (
                         re.search(rf"->\s*{re.escape(class_name)}\b", line)
-                        and (concept := _concept_for_class(class_name, framework))
+                        and (concept := concept_for_class(class_name, framework))
                         and concept[0] == target.name
                     ):
                         relation_type, confidence = "returns", 0.82
@@ -270,7 +270,7 @@ def _discover_relationships(
     for path, content in files.items():
         if path in source_paths or Path(path).suffix.lower() not in {".yaml", ".yml"}:
             continue
-        owner = _component_owner(path, components)
+        owner = component_owner(path, components)
         if owner is None:
             continue
         registration_indent: int | None = None
@@ -295,18 +295,18 @@ def _discover_relationships(
                     )
 
     alias_patterns = {
-        component.id: [re.compile(_alias_pattern(alias), re.IGNORECASE) for alias in _component_aliases(component)]
+        component.id: [re.compile(alias_pattern(alias), re.IGNORECASE) for alias in component_aliases(component)]
         for component in components
     }
     for path, content in files.items():
         if not any(
-            file.path == path and (file.kind != "source" or Path(path).suffix.lower() in _DOC_EXTENSIONS)
+            file.path == path and (file.kind != "source" or Path(path).suffix.lower() in DOC_EXTENSIONS)
             for file in model.files
         ):
             continue
         for line_number, line in enumerate(content.splitlines(), 1):
             if (
-                Path(path).suffix.lower() in _DOC_EXTENSIONS
+                Path(path).suffix.lower() in DOC_EXTENSIONS
                 and "Tools" in names and "Retrieval" in names
                 and re.search(r"\b(?:rag|retrieval)(?:\s+operation)?\s+as\s+(?:an?\s+)?(?:regular\s+)?tool\b", line, re.IGNORECASE)
                 and not re.search(r"\b(?:no|not|never|without)\b", line, re.IGNORECASE)

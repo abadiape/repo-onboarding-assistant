@@ -504,28 +504,52 @@ and report rendering. Business models live in `models/`, and business report
 renderers live in `artifacts/`. Existing public analyzer import paths remain
 available for callers.
 
+## Module Map
+
+| Module | Responsibility |
+| --- | --- |
+| `skills/onboarding_skill.py` | CLI and orchestration. `run_onboarding` chains `scan_phase` (repository to model), `analyze_phase` (returns an `AnalysisResult` NamedTuple), `render_phase` (artifacts built in memory) and `write_phase` (writes files and returns the registry). |
+| `analyzers/safe_io.py` | Guarded file access: `safe_join` rejects absolute paths, `..` segments, symlinked components and paths outside the root; `safe_read_bytes`/`safe_read_text` cap size and return `None` on failure. |
+| `analyzers/scan_io.py` | `ScanContext` (per-scan text cache and file index, optional `max_cache_bytes`), the `ContextVar`-backed `active_scan_context`, and `read_text_cached`/`read_json_cached`, so each manifest is read once per scan. |
+| `analyzers/repository_scan.py` | `scan_repository`; enforces the `MAX_FILES`/`MAX_TOTAL_BYTES` budget and records a warning instead of failing. |
+| `analyzers/constants.py` | Ignored directories and areas, read limits, and list caps shared across analyzers. |
+| `artifacts/labels.py` | `framework_label` and `relationship_label` shared by the dashboard and Knowledge Hub. |
+| `artifacts/escaping.py` | `escape_html` and `inline_code` used by the renderers. |
+
+Isolation: every `scan_repository` call creates its own `ScanContext`, so
+consecutive or concurrent scans of different roots never share cached text.
+
 ## Running the Skill
 
 From the repository root:
 
 ```bash
 pip install -r requirements.txt
-python skills/onboarding_skill.py /path/to/repository
-python skills/onboarding_skill.py /path/to/repository --output-dir ./my-output
-python skills/onboarding_skill.py /path/to/repository --module-graph packages/my-package
+python -m skills.onboarding_skill /path/to/repository
+python -m skills.onboarding_skill /path/to/repository --output-dir ./my-output
+python -m skills.onboarding_skill /path/to/repository --module-graph packages/my-package
 ```
 
-The entry point also supports `python -m skills.onboarding_skill`. The optional
+Run it from the repository root with `python -m skills.onboarding_skill`. Use `--quiet` to suppress progress output or `--verbose` for debug diagnostics on stderr. The optional
 `--module-graph` argument accepts a detected repository-relative area listed in
 `architecture_map.json` or the dashboard and generates `module_graph.mmd`.
 An unknown area is reported as an error. Skill metadata is in
 [`skills/skill.yaml`](skills/skill.yaml); its entry point and capability paths
 are relative to that file.
 
+To check that two runs produced the same artifacts, ignore the timestamp in
+`manifest.json`:
+
+```bash
+diff <(jq 'del(.generated_at)' run_a/manifest.json) <(jq 'del(.generated_at)' run_b/manifest.json)
+```
+
+The manifest also records output paths, so compare runs written to
+equally named directories or expect path differences.
+
 Run the tests with:
 
 ```bash
-python skills/onboarding_skill.py /path/to/repository
 pytest tests/ -v
 ```
 

@@ -3,8 +3,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from analyzers.architecture_flows import _execution_flows
-from analyzers.architecture_scoring import _significance_label
+from analyzers.constants import DIAGRAM_MAX_GROUPS, TOP_K_LARGE
+from analyzers.architecture_flows import derive_execution_flows
+from analyzers.architecture_scoring import significance_label
 from models.architecture_model import ArchitectureModel, ArchitectureRelationship
 
 
@@ -86,7 +87,7 @@ def _aggregated_graph(model: ArchitectureModel, detail: bool) -> str:
     ordered = list(groups.items())
     omitted_groups = max(0, len(ordered) - 13)
     if omitted_groups:
-        ordered = ordered[:13] + [(f"Other groups ({omitted_groups})", [])]
+        ordered = ordered[:DIAGRAM_MAX_GROUPS] + [(f"Other groups ({omitted_groups})", [])]
     lines = ["flowchart TD", f'    system["{_mermaid_text(model.system_name)}"]']
     if not ordered:
         lines += ['    unknown["No architectural components identified"]', "    system --> unknown"]
@@ -107,7 +108,7 @@ def _aggregated_graph(model: ArchitectureModel, detail: bool) -> str:
             target = component_group.get(relation.target)
             if source is not None and target is not None and source != target:
                 edges.setdefault((source, target), relation)
-        for (source, target), relation in list(edges.items())[:20]:
+        for (source, target), relation in list(edges.items())[:TOP_K_LARGE]:
             lines.append(f"    group_{source} -->|{_mermaid_text(relation.type)}| group_{target}")
     if detail:
         candidates = [(index, child) for index, (_, children) in enumerate(ordered) for child in children]
@@ -141,7 +142,7 @@ def render_system_overview_mermaid(model: ArchitectureModel) -> str:
             "    classDef low fill:#f8fafc,stroke:#94a3b8,stroke-width:1px",
         ]
         for component in model.components:
-            lines.append(f"    class {component.id} {_significance_label(component).lower()}")
+            lines.append(f"    class {component.id} {significance_label(component).lower()}")
     for relation in _diagram_relationships(model.relationships):
         lines.append(f"    {relation.source} -->|{_mermaid_text(relation.type)}| {relation.target}")
     return "\n".join(lines) + "\n"
@@ -157,7 +158,7 @@ def render_execution_flow_mermaid(model: ArchitectureModel) -> str:
                 relation for relation in model.relationships
                 if relation.source in components and relation.target in components
             ]
-            associations = _execution_flows(
+            associations = derive_execution_flows(
                 model.components, relationships, model.entry_points, [], [],
             )
             if associations:

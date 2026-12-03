@@ -16,12 +16,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
+from collections import defaultdict
 from pathlib import Path
+from typing import Any, NamedTuple
 
-if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-
+from analyzers.constants import TOP_K
 from analyzers.architecture_analyzer import (
     extract_architecture,
     render_architecture_map_json,
@@ -90,15 +91,32 @@ from skills.artifact_registry import (
     register_artifacts,
 )
 
+logger = logging.getLogger(__name__)
 
-def run_onboarding(
-    repo_path: str | Path, output_dir: str | Path = "outputs", *, module_graph: str | None = None
-) -> SkillResult:
-    """Run the full onboarding skill and return a harness SkillResult."""
-    out = Path(output_dir)
-    out.mkdir(parents=True, exist_ok=True)
 
-    model: RepositoryModel = scan_repository(repo_path)
+
+class AnalysisResult(NamedTuple):
+    """Everything the render phase needs from the analysis phase."""
+
+    archetype: Any
+    architecture: Any
+    call_graph_analysis: dict[str, Any]
+    architectural_insights: Any
+    domains: Any
+    business_insights: Any
+    insights: Any
+    top_domain_names: list[str]
+    top_module_names: list[str]
+    top_capability_names: list[str]
+
+
+def scan_phase(repo_path: str | Path) -> RepositoryModel:
+    """Scan the repository into its normalized model."""
+    return scan_repository(repo_path)
+
+
+def analyze_phase(model: RepositoryModel) -> AnalysisResult:
+    """Run every analyzer over the scanned model."""
     archetype = analyze_repository_archetype(model)
     architecture = extract_architecture(model)
     call_graph_analysis = CallGraphIndex(model.symbols, model.call_edges).analyze()
@@ -111,7 +129,7 @@ def run_onboarding(
     top_domain_names = [
         item.name for item in business_insights.domain_impacts
         if item.onboarding_importance in {"Very High", "High"}
-    ][:5]
+    ][:TOP_K]
     top_module_names = [
         item.name for item in business_insights.ranked_modules
         if item.tier != "Supporting"
@@ -119,7 +137,7 @@ def run_onboarding(
     top_capability_names = [
         item.name for item in business_insights.capabilities
         if item.priority != "low"
-    ][:5]
+    ][:TOP_K]
     if archetype.archetype == RepositoryArchetype.BUSINESS_APPLICATION:
         insights.learning_path = domain_learning_steps(
             domains,
@@ -142,6 +160,32 @@ def run_onboarding(
             )
     for index, step in enumerate(insights.learning_path, 1):
         step["step"] = index
+    return AnalysisResult(
+        archetype=archetype, architecture=architecture,
+        call_graph_analysis=call_graph_analysis,
+        architectural_insights=architectural_insights, domains=domains,
+        business_insights=business_insights, insights=insights,
+        top_domain_names=top_domain_names, top_module_names=top_module_names,
+        top_capability_names=top_capability_names,
+    )
+
+
+def render_phase(
+    model: RepositoryModel, analysis: AnalysisResult, *, module_graph: str | None = None
+) -> dict[str, Any]:
+    """Build every artifact in memory.
+
+    Values are text (written verbatim) or JSON-serializable data (dumped by
+    write_phase). The "knowledge_hub.json" entry is completed during writing.
+    """
+    archetype, architecture = analysis.archetype, analysis.architecture
+    call_graph_analysis = analysis.call_graph_analysis
+    architectural_insights = analysis.architectural_insights
+    domains, business_insights = analysis.domains, analysis.business_insights
+    insights = analysis.insights
+    top_domain_names = analysis.top_domain_names
+    top_module_names = analysis.top_module_names
+    top_capability_names = analysis.top_capability_names
     summary_md = render_summary_markdown(model, insights)
     learning_md = render_learning_path_markdown(model, insights)
     business_domains_md = render_business_domains_markdown(domains, insights=business_insights)
@@ -198,192 +242,58 @@ def run_onboarding(
     if module_graph is not None:
         diagrams["module_graph.mmd"] = render_module_graph_mermaid(architecture, module_graph)
 
-    summary_path = out / "summary.md"
-    learning_path_path = out / "learning_path.md"
-    repo_map_path = out / "repository_map.json"
-    knowledge_path = out / "repository_knowledge.json"
-    symbols_path = out / "repository_symbols.json"
-    call_graph_path = out / "call_graph.json"
-    call_graph_analysis_path = out / "call_graph_analysis.json"
-    resolution_gap_path = out / "resolution_gap_report.json"
-    model_relationships_path = out / "model_relationships.json"
-    architecture_summary_path = out / "architecture_summary.md"
-    architecture_map_path = out / "architecture_map.json"
-    entry_points_path = out / "entry_points.json"
-    architectural_hotspots_path = out / "architectural_hotspots.json"
-    execution_flows_path = out / "execution_flows.json"
-    architectural_flows_path = out / "architectural_flows.json"
-    architectural_capabilities_path = out / "architectural_capabilities.json"
-    architectural_workflows_path = out / "architectural_workflows.json"
-    architectural_findings_path = out / "architectural_findings.json"
-    onboarding_narrative_path = out / "onboarding_narrative.json"
-    call_flow_report_path = out / "call_flow_report.md"
-    business_domains_path = out / "business_domains.md"
-    business_capabilities_path = out / "business_capabilities.md"
-    onboarding_priorities_path = out / "onboarding_priorities.md"
-    executive_summary_path = out / "executive_summary.md"
-    critical_modules_path = out / "critical_modules.md"
-    first_week_onboarding_path = out / "first_week_onboarding.md"
-    business_insights_path = out / "business_insights.md"
-    business_story_path = out / "business_story.md"
-    critical_workflows_path = out / "critical_workflows.md"
-    first_week_story_path = out / "first_week_story.md"
-    repository_story_path = out / "repository_story.md"
-    business_risk_story_path = out / "business_risk_story.md"
-    first_day_briefing_path = out / "first_day_briefing.md"
-    domain_map_path = out / "domain_map.json"
-    dashboard_path = out / "dashboard.html"
-    knowledge_hub_path = out / "knowledge_hub.json"
-    knowledge_hub_html_path = out / "knowledge_hub.html"
-
-    summary_path.write_text(summary_md, encoding="utf-8")
-    learning_path_path.write_text(learning_md, encoding="utf-8")
-    repo_map_path.write_text(
-        json.dumps(model.to_dict(), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    serialized_model = model.to_dict()
-    repository_knowledge = json.dumps(
-        {
-            "symbols": serialized_model["symbols"],
-            "relationships": serialized_model["relationships"],
-            "framework_resolution": serialized_model["framework_resolution"],
-            "framework_relationships": [
-                item for item in serialized_model["relationships"]
-                if item["framework_metadata"].get("framework")
-            ],
-            "framework_relationships_by_type": {
-                kind: [
-                    item for item in serialized_model["relationships"]
-                    if item["framework_metadata"].get("framework")
-                    and item["relationship_type"] == kind
-                ]
-                for kind in sorted({
-                    item["relationship_type"] for item in serialized_model["relationships"]
-                    if item["framework_metadata"].get("framework")
-                })
-            },
-            "unresolved_framework_relationships": [
-                item for item in serialized_model["relationships"]
-                if item["framework_metadata"].get("framework")
-                and (
-                    item["source_id"].startswith("unresolved:")
-                    or item["target_id"].startswith("unresolved:")
-                    or item["framework_metadata"].get("resolution_status") in {"unresolved", "ambiguous"}
-                    or item["framework_metadata"].get("receiver_resolution_status") == "ambiguous"
-                )
-            ],
-            "partial_framework_relationships": [
-                item for item in serialized_model["relationships"]
-                if item["framework_metadata"].get("framework")
-                and item["framework_metadata"].get("resolution_status") == "partial"
-            ],
-            **{
-                key: [item for item in serialized_model["relationships"] if item["relationship_type"] == kind]
-                for key, kind in (
-                    ("imports", "IMPORTS"), ("inheritance", "INHERITS"),
-                    ("implementations", "IMPLEMENTS"), ("decorators", "DECORATES"),
-                    ("registrations", "REGISTERS"), ("tests", "TESTS"), ("exports", "EXPORTS"),
-                    ("framework_routes", "DECLARES_ROUTE"), ("framework_handlers", "HANDLES_ROUTE"),
-                    ("framework_inclusions", "INCLUDES_ROUTER"),
-                    ("framework_registrations", "REGISTERS_COMPONENT"),
-                    ("framework_bindings", "BINDS_IMPLEMENTATION"),
-                    ("framework_provider_dependencies", "DEPENDS_ON_PROVIDER"),
-                    ("framework_fixture_uses", "USES_FIXTURE"),
-                    ("framework_parameterized_tests", "PARAMETRIZES_TEST"),
-                    ("framework_urlconfig_settings", "CONFIGURES_URLCONF"),
-                )
-            },
+    repo_map_payload = model.to_dict()
+    serialized_model = repo_map_payload
+    relationships = serialized_model["relationships"]
+    by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    framework_by_type: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    framework_relationships: list[dict[str, Any]] = []
+    unresolved_framework: list[dict[str, Any]] = []
+    partial_framework: list[dict[str, Any]] = []
+    for item in relationships:
+        by_type[item["relationship_type"]].append(item)
+        metadata = item["framework_metadata"]
+        if not metadata.get("framework"):
+            continue
+        framework_relationships.append(item)
+        framework_by_type[item["relationship_type"]].append(item)
+        status = metadata.get("resolution_status")
+        if (
+            item["source_id"].startswith("unresolved:")
+            or item["target_id"].startswith("unresolved:")
+            or status in {"unresolved", "ambiguous"}
+            or metadata.get("receiver_resolution_status") == "ambiguous"
+        ):
+            unresolved_framework.append(item)
+        if status == "partial":
+            partial_framework.append(item)
+    knowledge_payload = {
+        "symbols": serialized_model["symbols"],
+        "relationships": relationships,
+        "framework_resolution": serialized_model["framework_resolution"],
+        "framework_relationships": framework_relationships,
+        "framework_relationships_by_type": {
+            kind: framework_by_type[kind] for kind in sorted(framework_by_type)
         },
-        ensure_ascii=False, indent=2,
-    ) + "\n"
-    knowledge_path.write_text(repository_knowledge, encoding="utf-8")
-    symbols_path.write_text(
-        json.dumps({"symbols": serialized_model["symbols"]}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    call_graph_path.write_text(
-        json.dumps({
-            "nodes": sorted(
-                {edge.caller_id for edge in model.call_edges}
-                | {edge.callee_id for edge in model.call_edges if edge.callee_id is not None}
-            ),
-            "edges": serialized_model["call_edges"],
-        }, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    call_graph_analysis_path.write_text(
-        json.dumps(call_graph_analysis, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    resolution_gap_path.write_text(
-        json.dumps(resolution_gap_report(model), ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    model_relationships_path.write_text(
-        json.dumps({
-            "description": "Static Django model field references; not call graph edges.",
-            "relationships": [
-                item for item in serialized_model["relationships"]
-                if item["relationship_type"] == "MODEL_FIELD_REFERENCE"
-            ],
-        }, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    architecture_summary_path.write_text(architecture_summary_md, encoding="utf-8")
-    architecture_map_path.write_text(
-        render_architecture_map_json(architecture), encoding="utf-8"
-    )
-    entry_points_path.write_text(
-        json.dumps({"entry_points": architectural_insights.entry_points}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    architectural_hotspots_path.write_text(
-        json.dumps({"hotspots": architectural_insights.hotspots}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    execution_flows_path.write_text(
-        json.dumps({"flows": architectural_insights.execution_flows}, ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    call_flow_report_path.write_text(call_flow_report_md, encoding="utf-8")
-    business_domains_path.write_text(business_domains_md, encoding="utf-8")
-    business_capabilities_path.write_text(business_capabilities_md, encoding="utf-8")
-    onboarding_priorities_path.write_text(onboarding_priorities_md, encoding="utf-8")
-    executive_summary_path.write_text(executive_summary_md, encoding="utf-8")
-    critical_modules_path.write_text(critical_modules_md, encoding="utf-8")
-    first_week_onboarding_path.write_text(first_week_onboarding_md, encoding="utf-8")
-    business_insights_path.write_text(business_insights_md, encoding="utf-8")
-    business_story_path.write_text(business_story_md, encoding="utf-8")
-    critical_workflows_path.write_text(critical_workflows_md, encoding="utf-8")
-    first_week_story_path.write_text(first_week_story_md, encoding="utf-8")
-    repository_story_path.write_text(repository_story_md, encoding="utf-8")
-    business_risk_story_path.write_text(business_risk_story_md, encoding="utf-8")
-    first_day_briefing_path.write_text(first_day_briefing_md, encoding="utf-8")
-    domain_map_path.write_text(
-        json.dumps(
-            {
-                "repository_name": model.repository_name,
-                "repository_archetype": archetype.to_dict(),
-                **domains.to_dict(),
-                "business_insights": business_insights.to_dict(),
-            },
-            ensure_ascii=False,
-            indent=2,
-        ) + "\n",
-        encoding="utf-8",
-    )
-    diagram_paths = {}
-    for name, content in diagrams.items():
-        diagram_path = out / name
-        diagram_path.write_text(content, encoding="utf-8")
-        diagram_paths[name] = diagram_path
-    dashboard_path.write_text(
-        render_dashboard_html(
-            model, insights, architecture_summary_md, diagrams, architecture, call_graph_analysis,
-        ),
-        encoding="utf-8",
-    )
+        "unresolved_framework_relationships": unresolved_framework,
+        "partial_framework_relationships": partial_framework,
+        **{
+            key: by_type.get(kind, [])
+            for key, kind in (
+                ("imports", "IMPORTS"), ("inheritance", "INHERITS"),
+                ("implementations", "IMPLEMENTS"), ("decorators", "DECORATES"),
+                ("registrations", "REGISTERS"), ("tests", "TESTS"), ("exports", "EXPORTS"),
+                ("framework_routes", "DECLARES_ROUTE"), ("framework_handlers", "HANDLES_ROUTE"),
+                ("framework_inclusions", "INCLUDES_ROUTER"),
+                ("framework_registrations", "REGISTERS_COMPONENT"),
+                ("framework_bindings", "BINDS_IMPLEMENTATION"),
+                ("framework_provider_dependencies", "DEPENDS_ON_PROVIDER"),
+                ("framework_fixture_uses", "USES_FIXTURE"),
+                ("framework_parameterized_tests", "PARAMETRIZES_TEST"),
+                ("framework_urlconfig_settings", "CONFIGURES_URLCONF"),
+            )
+        },
+    }
     artifact_names = [
         "summary.md", "learning_path.md", "repository_map.json", "repository_knowledge.json", "repository_symbols.json",
         "call_graph.json", "call_graph_analysis.json", "resolution_gap_report.json", "model_relationships.json",
@@ -404,76 +314,157 @@ def run_onboarding(
         model, architecture, domains, business_insights, narrative, artifact_names,
         archetype, architectural_insights,
     )
-    architectural_flows_path.write_text(
-        json.dumps(hub["architecture"]["architectural_flows"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    architectural_capabilities_path.write_text(
-        json.dumps(
-            hub["architecture"]["architectural_capabilities"],
-            ensure_ascii=False,
-            indent=2,
-        ) + "\n",
-        encoding="utf-8",
-    )
-    architectural_workflows_path.write_text(
-        json.dumps(
-            hub["architecture"]["domain_workflows"],
-            ensure_ascii=False,
-            indent=2,
-        ) + "\n",
-        encoding="utf-8",
-    )
-    architectural_findings_path.write_text(
-        json.dumps(hub["architecture"]["architectural_findings"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
-    onboarding_narrative_path.write_text(
-        json.dumps(hub["onboarding_narrative"], ensure_ascii=False, indent=2) + "\n",
-        encoding="utf-8",
-    )
     experience = hub["onboarding_experience"]
-    for name, data in (
-        ("onboarding_experience.json", experience),
-        ("repository_overview.json", experience["repository_overview"]),
-        ("recommended_files.json", experience["recommended_files"]),
-        ("ignore_for_now.json", experience["ignore_for_now"]),
-    ):
-        (out / name).write_text(
-            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8",
-        )
-    (out / "repository_overview.md").write_text(
-        render_repository_overview(experience), encoding="utf-8",
+    rendered: dict[str, Any] = {
+        "summary.md": summary_md,
+        "learning_path.md": learning_md,
+        "repository_map.json": repo_map_payload,
+        "repository_knowledge.json": knowledge_payload,
+        "repository_symbols.json": {"symbols": serialized_model["symbols"]},
+        "call_graph.json": {
+            "nodes": sorted(
+                {edge.caller_id for edge in model.call_edges}
+                | {edge.callee_id for edge in model.call_edges if edge.callee_id is not None}
+            ),
+            "edges": serialized_model["call_edges"],
+        },
+        "call_graph_analysis.json": call_graph_analysis,
+        "resolution_gap_report.json": resolution_gap_report(model),
+        "model_relationships.json": {
+            "description": "Static Django model field references; not call graph edges.",
+            "relationships": by_type.get("MODEL_FIELD_REFERENCE", []),
+        },
+        "architecture_summary.md": architecture_summary_md,
+        "architecture_map.json": render_architecture_map_json(architecture),
+        "entry_points.json": {"entry_points": architectural_insights.entry_points},
+        "architectural_hotspots.json": {"hotspots": architectural_insights.hotspots},
+        "execution_flows.json": {"flows": architectural_insights.execution_flows},
+        "call_flow_report.md": call_flow_report_md,
+        "business_domains.md": business_domains_md,
+        "business_capabilities.md": business_capabilities_md,
+        "onboarding_priorities.md": onboarding_priorities_md,
+        "executive_summary.md": executive_summary_md,
+        "critical_modules.md": critical_modules_md,
+        "first_week_onboarding.md": first_week_onboarding_md,
+        "business_insights.md": business_insights_md,
+        "business_story.md": business_story_md,
+        "critical_workflows.md": critical_workflows_md,
+        "first_week_story.md": first_week_story_md,
+        "repository_story.md": repository_story_md,
+        "business_risk_story.md": business_risk_story_md,
+        "first_day_briefing.md": first_day_briefing_md,
+        "domain_map.json": {
+            "repository_name": model.repository_name,
+            "repository_archetype": archetype.to_dict(),
+            **domains.to_dict(),
+            "business_insights": business_insights.to_dict(),
+        },
+        **diagrams,
+        "dashboard.html": render_dashboard_html(
+            model, insights, architecture_summary_md, diagrams, architecture, call_graph_analysis,
+        ),
+        "architectural_flows.json": hub["architecture"]["architectural_flows"],
+        "architectural_capabilities.json": hub["architecture"]["architectural_capabilities"],
+        "architectural_workflows.json": hub["architecture"]["domain_workflows"],
+        "architectural_findings.json": hub["architecture"]["architectural_findings"],
+        "onboarding_narrative.json": hub["onboarding_narrative"],
+        "onboarding_experience.json": experience,
+        "repository_overview.json": experience["repository_overview"],
+        "recommended_files.json": experience["recommended_files"],
+        "ignore_for_now.json": experience["ignore_for_now"],
+        "repository_overview.md": render_repository_overview(experience),
+        "knowledge_hub.json": hub,
+    }
+    return rendered
+
+
+def _write_artifact(path: Path, content: Any) -> None:
+    text = content if isinstance(content, str) else (
+        json.dumps(content, ensure_ascii=False, indent=2) + "\n"
     )
+    path.write_text(text, encoding="utf-8")
+
+
+def write_phase(out: Path, rendered: dict[str, Any]) -> ArtifactRegistry:
+    """Write rendered artifacts to out and return the artifact registry."""
+    out.mkdir(parents=True, exist_ok=True)
+    hub = rendered["knowledge_hub.json"]
+    diagram_paths: dict[str, Path] = {}
+    for name, content in rendered.items():
+        if name == "knowledge_hub.json":
+            continue
+        _write_artifact(out / name, content)
+        if name.endswith(".mmd"):
+            diagram_paths[name] = out / name
     registry = register_artifacts(out, diagram_paths)
     hub["artifact_descriptions"] = {
         artifact.name: artifact.description for artifact in registry.list_artifacts()
     }
     hub["artifact_sizes"] = {
         name: (out / name).stat().st_size
-        for name in artifact_names if name != "knowledge_hub.json"
+        for name in hub["artifacts"] if name != "knowledge_hub.json"
     }
-    knowledge_hub_path.write_text(
-        json.dumps(hub, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    knowledge_hub_path = out / "knowledge_hub.json"
+    _write_artifact(knowledge_hub_path, hub)
     # Its own size is known only after the JSON snapshot is written.
     hub["artifact_sizes"]["knowledge_hub.json"] = knowledge_hub_path.stat().st_size
-    knowledge_hub_html_path.write_text(render_knowledge_hub_html(hub), encoding="utf-8")
+    (out / "knowledge_hub.html").write_text(render_knowledge_hub_html(hub), encoding="utf-8")
+    return registry
+
+
+def run_onboarding(
+    repo_path: str | Path, output_dir: str | Path = "outputs", *, module_graph: str | None = None
+) -> SkillResult:
+    """Run the full onboarding skill and return a harness SkillResult."""
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+
+    model = scan_phase(repo_path)
+    analysis = analyze_phase(model)
+    rendered = render_phase(model, analysis, module_graph=module_graph)
+    registry = write_phase(out, rendered)
 
     result = SkillResult(
         summary="Repository onboarding analysis completed",
         artifacts=registry.list_artifacts(),
     )
 
-    print(f"Repository: {model.repository_name}")
-    print(f"Languages: {', '.join(model.languages) or 'none detected'}")
-    print(f"Frameworks: {', '.join(model.frameworks) or 'none detected'}")
-    print(f"Start with: {knowledge_hub_html_path.resolve()}")
-    print(f"Artifacts written to {out.resolve()}:")
+    logger.info("Repository: %s", model.repository_name)
+    logger.info("Languages: %s", ", ".join(model.languages) or "none detected")
+    logger.info("Frameworks: %s", ", ".join(model.frameworks) or "none detected")
+    logger.info("Start with: %s", (out / "knowledge_hub.html").resolve())
+    logger.info("Artifacts written to %s:", out.resolve())
     for artifact in result.artifacts:
-        print(f"  - {artifact.name} ({artifact.path})")
+        logger.info("  - %s (%s)", artifact.name, artifact.path)
 
     return result
+
+
+class _CliFormatter(logging.Formatter):
+    """Plain messages, except labelled debug diagnostics."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        message = super().format(record)
+        if record.levelno > logging.DEBUG:
+            return message
+        return f"DEBUG {record.name}: {message}"
+
+
+class _InfoOnly(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        return record.levelno == logging.INFO
+
+
+def configure_logging(*, quiet: bool = False, verbose: bool = False) -> None:
+    """Send info lines to stdout and everything else to stderr."""
+    level = logging.ERROR if quiet else logging.DEBUG if verbose else logging.INFO
+    stdout_handler = logging.StreamHandler(sys.stdout)
+    stdout_handler.addFilter(_InfoOnly())
+    stderr_handler = logging.StreamHandler(sys.stderr)
+    stderr_handler.addFilter(lambda record: record.levelno != logging.INFO)
+    for handler in (stdout_handler, stderr_handler):
+        handler.setFormatter(_CliFormatter("%(message)s"))
+    logging.basicConfig(level=level, handlers=[stdout_handler, stderr_handler], force=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -486,12 +477,18 @@ def main(argv: list[str] | None = None) -> int:
                         help="Directory for generated artifacts (default: outputs)")
     parser.add_argument("--module-graph", metavar="PATH",
                         help="Also generate a module graph for a detected repository-relative area")
+    verbosity = parser.add_mutually_exclusive_group()
+    verbosity.add_argument("-q", "--quiet", action="store_true",
+                           help="Suppress progress output; only errors are shown")
+    verbosity.add_argument("-v", "--verbose", action="store_true",
+                           help="Also show debug diagnostics on stderr")
     args = parser.parse_args(argv)
+    configure_logging(quiet=args.quiet, verbose=args.verbose)
 
     try:
         run_onboarding(args.repository, args.output_dir, module_graph=args.module_graph)
     except (FileNotFoundError, NotADirectoryError, ValueError) as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        logger.error("Error: %s", exc)
         return 2
     return 0
 

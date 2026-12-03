@@ -7,6 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Protocol
 
+from analyzers.constants import MAX_WARNINGS
 from analyzers.ast.relationship_resolver import Context, _expression, _static_reference
 from models.symbols import Evidence, Relationship, Symbol
 
@@ -751,7 +752,7 @@ class DjangoResolver:
                         if is_urlpatterns else "Skipped dynamic ROOT_URLCONF; only literal strings are linked."
                     ),
                 })
-        return warnings[:20]
+        return warnings[:MAX_WARNINGS]
 
 
 class PytestResolver:
@@ -969,7 +970,7 @@ class PytestResolver:
                             "line": evidence.line,
                             "message": message,
                         })
-        return warnings[:20]
+        return warnings[:MAX_WARNINGS]
 
 
 class StaticRegistrationResolver:
@@ -1100,7 +1101,7 @@ class StaticRegistrationResolver:
                     "path": evidence.path, "line": evidence.line,
                     "message": "Skipped dynamic registration arguments; only direct names and attributes are linked.",
                 })
-        return warnings[:20]
+        return warnings[:MAX_WARNINGS]
 
 
 FRAMEWORK_RESOLVERS: tuple[FrameworkResolver, ...] = (
@@ -1156,7 +1157,7 @@ class FrameworkResolverRegistry:
         return sorted(
             warnings,
             key=lambda item: (str(item.get("framework", "")), str(item.get("path", "")), int(item.get("line", 0))),
-        )[:20]
+        )[:MAX_WARNINGS]
 
 
 def summarize_framework_resolution(
