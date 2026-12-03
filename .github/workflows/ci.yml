@@ -19,5 +19,7 @@ jobs:
         run: ruff check .
       - name: Type check
         run: mypy analyzers models skills artifacts
+      - name: Generate onboarding artifacts
+        run: python -m skills.onboarding_skill . -o outputs
       - name: Test
         run: pytest -q
