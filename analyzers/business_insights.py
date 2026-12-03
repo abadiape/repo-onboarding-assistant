@@ -221,11 +221,11 @@ def analyze_business_insights(
             tier = "Supporting"
         rationale = (
             "; ".join(
-                f"Matched to {item.name}: {item.rationale}"
+                f"Name or path matched to {item.name}: {item.rationale}"
                 for item in owners[:2]
             )
             if owners else
-            "No strong business-domain match was inferred; defer until a workflow leads here."
+            "No business-domain match was inferred from the module name or path."
         )
         module_priorities.append(ModulePriority(
             name=module.name,
@@ -239,7 +239,7 @@ def analyze_business_insights(
                 f"Study this module before changing {owners[0].name} workflows; "
                 "confirm its role with a maintainer."
                 if owners else
-                "Defer this module until a relevant workflow or maintainer points to it."
+                "Inspect its source and configuration when relevant; confirm its role with a maintainer."
             ),
         ))
     module_priorities.sort(key=lambda item: (

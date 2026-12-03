@@ -66,7 +66,7 @@ def _custom_modules(areas: list[RepositoryArea]) -> list[CustomModule]:
         if area.kind not in {"custom module", "workspace module", "business area"}:
             continue
         parts = area.path.split("/")
-        owner = parts[2] if area.kind == "custom module" and len(parts) > 3 else None
+        owner = parts[-2] if area.kind == "custom module" and len(parts) > 3 else None
         domains = _matching_domains(area.name + " " + area.path)
         priority = "high" if domains & _HIGH_VALUE_DOMAINS else "medium"
         modules.append(CustomModule(area.name, area.path, area.kind, owner, priority))

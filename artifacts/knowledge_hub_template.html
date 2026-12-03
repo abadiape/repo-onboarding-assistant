@@ -33,6 +33,11 @@
   code,.api-path,.artifact-list tbody th { font-family:"JetBrains Mono",ui-monospace,monospace; }
   code { background:var(--code-bg); color:var(--code-ink); border-radius:.35rem; padding:.15rem .4rem; font-size:.85em; }
   .card code { background:#eff6ff; color:#0c4a6e; border:1px solid #bae6fd; }
+  .source-location-list { list-style:none; padding:0; }
+  .source-location-list li { border-radius:.35rem; padding:.35rem .5rem; }
+  .source-location-list li:nth-child(odd):not(:only-child) { background:#e0f2fe; }
+  .source-location-list li:nth-child(even) { background:#f1f5f9; }
+  .card .source-location-list li:not(:only-child) code { background:transparent; border:0; padding:0; }
   .notice,.empty { color:var(--muted); } .notice { font-size:.9rem; margin:.2rem 0 .8rem; }
   #architecture > .block > h2 ~ p.notice { font-size:1rem; }
   .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr)); gap:.8rem; }

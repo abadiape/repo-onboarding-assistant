@@ -318,6 +318,9 @@ workflows, so an application can have real operations without an inferred
 workflow. The Knowledge Hub also lists detected code-level API route
 declarations separately; these are static observations, not runtime workflows.
 It shows up to five representative static call paths when available.
+Redundant summaries whose identified paths are suffixes of longer paths are
+omitted there and in Architecture & Evidence when their displayed details match;
+the separate families remain in `architectural_flows.json`.
 Descriptions and confidence are deterministic heuristics,
 not AI summaries or runtime claims; the Knowledge Hub presents these workflows
 after Architectural Capabilities. The Architecture & Evidence view omits
@@ -631,6 +634,8 @@ listings continue in additional boxes. Across the diagrams, bold dark source
 names, blue destination names, and violet relationship labels distinguish the
 two ends from the action above each arrow.
 The Repository Guide combines the purpose and expandable analysis details.
+Related source files and multiple example component locations are shown on
+separate rows with alternating backgrounds.
 The opening views also present capabilities, workflows, and a task-oriented learning path
 with starting advice, reasons for reading each file, and areas to
 defer. These views avoid ranking metrics; analysis details retain diagnostic
@@ -638,6 +643,14 @@ evidence and scores.
 When available, the Learning Path includes a representative entry point,
 resolved static call path, local imports, domain source leads, and detected
 integration signals. These are investigation starting points, not runtime traces.
+Simple Django regular-expression routes are simplified in the Learning Path;
+matching constraints and parent prefixes may be omitted. The original expression
+is available in the Architecture & Evidence view.
+Magento module discovery recognizes `app/code/<owner>/<module>` directories
+even beneath a source root such as `src/`. Module business-domain matches
+are based on names and paths, not proof of deployment or operational importance.
+When no module has a domain match, the hub labels them module candidates rather
+than critical modules.
 Capabilities & Workflows presents the full capability list, with foundational
 concepts first, alongside workflow summaries, stages, contributing capabilities,
 distinct important findings, and links to supporting architecture evidence.

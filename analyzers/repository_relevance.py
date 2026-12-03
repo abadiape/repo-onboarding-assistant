@@ -61,7 +61,7 @@ def _areas(model: RepositoryModel) -> list[RepositoryArea]:
         if classify_path(path)[0] != "high":
             continue
         parts = path.split("/")
-        if len(parts) == 4 and parts[:2] == ["app", "code"]:
+        if len(parts) >= 4 and parts[-4:-2] == ["app", "code"]:
             areas[path] = RepositoryArea(parts[-1], path, "custom module")
         elif len(parts) == 5 and parts[:2] == ["app", "design"]:
             areas[path] = RepositoryArea(parts[-1], path, "theme")
@@ -71,7 +71,10 @@ def _areas(model: RepositoryModel) -> list[RepositoryArea]:
     for path in directories:
         parent, _, name = path.rpartition("/")
         children.setdefault(parent, set()).add(name.lower())
+    module_roots = [area.path + "/" for area in areas.values() if area.kind == "custom module"]
     for path, names in children.items():
+        if any(path.startswith(root) for root in module_roots):
+            continue
         if path and path.lower() not in {"src", "app", "lib", "source"} and classify_path(path)[0] == "high" and len(names & {
             "controller", "controllers", "service", "services", "domain", "repository", "repositories"
         }) >= 2:

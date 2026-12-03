@@ -131,11 +131,16 @@ def render_critical_modules_markdown(insights: BusinessInsights) -> str:
     if not insights.ranked_modules:
         return "# Critical Modules\n\nNo custom modules were identified.\n"
     modules = insights.ranked_modules[:_MAX_CRITICAL_MODULES]
+    supporting_only = all(module.tier == "Supporting" for module in modules)
     lines = [
-        "# Critical Modules",
+        "# Module Candidates" if supporting_only else "# Critical Modules",
         "",
-        (f"Top {len(modules)} modules ranked by inferred business impact and onboarding importance. "
-        "The complete module inventory remains in `domain_map.json`."),
+        ((f"{len(modules)} module candidates are shown; no business-domain matches were inferred, "
+          "so their priority is not established. ")
+         if supporting_only else
+         (f"Top {len(modules)} modules ranked by inferred business impact and onboarding importance; "
+          "rankings may include supporting modules. "))
+        + "The complete module inventory remains in `domain_map.json`.",
         "",
     ]
     for tier in ("Business Critical", "Important", "Supporting"):
