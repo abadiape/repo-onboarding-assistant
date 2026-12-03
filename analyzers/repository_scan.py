@@ -44,6 +44,9 @@ from analyzers.scan_tooling import (
 )
 from models.models import RepositoryModel
 
+MAX_FILES = 20_000
+MAX_TOTAL_BYTES = 500_000_000
+
 
 def scan_repository(
     repo_path: str | Path,
@@ -62,8 +65,21 @@ def scan_repository(
         raise NotADirectoryError(f"Repository path is not a directory: {repo_path}")
 
     files_by_name: dict[str, list[Path]] = {}
-    for file_path in _iter_project_files(root):
+    skipped_symlinks: list[Path] = []
+    file_count = 0
+    total_bytes = 0
+    budget_exceeded = False
+    for file_path in _iter_project_files(root, skipped_symlinks):
+        try:
+            file_size = file_path.stat().st_size
+        except OSError:
+            continue
+        if file_count >= MAX_FILES or total_bytes + file_size > MAX_TOTAL_BYTES:
+            budget_exceeded = True
+            break
         files_by_name.setdefault(file_path.name, []).append(file_path)
+        file_count += 1
+        total_bytes += file_size
 
     package_json: dict = {}
     if "package.json" in files_by_name:
@@ -84,6 +100,27 @@ def scan_repository(
     build_instructions = _build_instructions(root, files_by_name, package_json)
     test_instructions = _test_instructions(package_json, files_by_name)
     readme_summary = _extract_readme_summary(root, files_by_name)
+    spec_files = [
+        path
+        for paths in files_by_name.values()
+        for path in paths
+        if path.suffix.casefold() in {".json", ".yaml", ".yml"}
+    ]
+    spec_files.extend(
+        path
+        for path in skipped_symlinks
+        if path.suffix.casefold() in {".json", ".yaml", ".yml"}
+    )
+    api_inventory = collect_api_inventory(
+        root,
+        files_by_name.get("webapi.xml", []),
+        spec_files=spec_files,
+    )
+    if budget_exceeded:
+        api_inventory["warnings"].append(
+            "Repository scan stopped after exceeding its file or byte budget "
+            f"({MAX_FILES} files, {MAX_TOTAL_BYTES} bytes)."
+        )
 
     model = RepositoryModel(
         repository_name=root.name,
@@ -113,14 +150,7 @@ def scan_repository(
         entry_points=_collect_entry_points(root, files_by_name),
         build_instructions=build_instructions,
         test_instructions=test_instructions,
-        api_inventory=collect_api_inventory(
-            root,
-            files_by_name.get("webapi.xml", []),
-            spec_files=(
-                path for paths in files_by_name.values() for path in paths
-                if path.suffix.casefold() in {".json", ".yaml", ".yml"}
-            ),
-        ),
+        api_inventory=api_inventory,
     )
     model.symbols, model.relationships = collect_symbols(
         root, model.files, framework_resolution=model.framework_resolution,

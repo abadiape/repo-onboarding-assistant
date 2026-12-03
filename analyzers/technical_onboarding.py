@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from analyzers.repository_relevance import classify_path, relevant_model
+from analyzers.safe_io import safe_join, safe_read_bytes
 from models.models import RepositoryModel
 from models.repository_archetype import RepositoryArchetype as A
 
@@ -75,11 +76,13 @@ def technical_topics(model: RepositoryModel, archetype: A) -> list[TechnicalTopi
     documents: list[tuple[str, list[str]]] = []
     if model.root_path:
         for path in relevant.onboarding_docs[:12]:
-            try:
-                text = (Path(model.root_path) / path).read_text(encoding="utf-8", errors="replace")[:12000]
-            except OSError as exc:
-                raise OSError(f"Could not read onboarding evidence from {path}: {exc}") from exc
-            documents.append((path, text.splitlines()))
+            safe_path = safe_join(Path(model.root_path), path)
+            if safe_path is None:
+                continue
+            content = safe_read_bytes(safe_path, 12_000)
+            if content is None:
+                raise OSError(f"Could not read onboarding evidence from {path}")
+            documents.append((path, content.decode("utf-8", errors="replace").splitlines()))
     topics = []
     for title, pattern in _TOPICS.get(archetype, _TOPICS[A.UNKNOWN]):
         matches = [path for path in paths if re.search(pattern, Path(path).name, re.IGNORECASE)][:3]
@@ -128,13 +131,15 @@ def repository_purpose(model: RepositoryModel, fallback: str) -> str:
 def _purpose_sources(model: RepositoryModel) -> list[tuple[str, str]]:
     sources = []
     if model.root_path:
+        root = Path(model.root_path)
         for name in ("README.md", "README.rst", "README", "pyproject.toml", "package.json", "composer.json"):
-            path = Path(model.root_path) / name
-            if path.is_file():
-                try:
-                    sources.append((name, path.read_text(encoding="utf-8", errors="replace")[:16000]))
-                except OSError as exc:
-                    raise OSError(f"Could not read repository description from {path}: {exc}") from exc
+            path = safe_join(root, name)
+            if path is None or not path.is_file():
+                continue
+            content = safe_read_bytes(path, 16_000)
+            if content is None:
+                raise OSError(f"Could not read repository description from {path}")
+            sources.append((name, content.decode("utf-8", errors="replace")))
     return sources
 
 

@@ -12,6 +12,7 @@ from analyzers.domain_rules import (
     _DOMAIN_RULES,
     _HIGH_VALUE_DOMAINS,
 )
+from analyzers.safe_io import safe_join, safe_read_text
 from analyzers.repository_relevance import (
     RepositoryArea,
     analyze_relevance,
@@ -91,11 +92,11 @@ def _documentation_evidence(model: RepositoryModel) -> list[tuple[str, str]]:
             "readme", "license",
         }:
             continue
-        try:
-            content = (Path(model.root_path) / relative_path).read_text(
-                encoding="utf-8", errors="replace"
-            )[:_MAX_EVIDENCE_BYTES]
-        except OSError:
+        path = safe_join(Path(model.root_path), relative_path)
+        if path is None:
+            continue
+        content = safe_read_text(path, _MAX_EVIDENCE_BYTES)
+        if content is None:
             continue
         documents.append((relative_path, content))
     return documents

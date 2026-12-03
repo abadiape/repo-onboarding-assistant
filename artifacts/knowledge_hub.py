@@ -108,7 +108,7 @@ def _relationship_label(relationship_type: str) -> str:
 
 def _framework_label(name: str) -> str:
     labels = {"fastapi": "FastAPI", "pytest": "pytest"}
-    return labels.get(name.casefold(), name.replace("_", " ").replace("-", " ").title())
+    return labels.get(name.casefold(), name.replace("_", " ").title())
 
 
 _DJANGO_NAMED_GROUP = re.compile(r"\(\?P<([A-Za-z_]\w*)>(?:\\.|[^()])+\)")

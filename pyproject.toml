@@ -1,0 +1,43 @@
+[project]
+name = "repo-onboarding-assistant"
+version = "0.1.0"
+requires-python = ">=3.10"
+
+[tool.ruff]
+target-version = "py310"
+line-length = 88
+extend-exclude = ["tests/fixtures/**"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "PLC0414"]
+ignore = ["E731", "E741", "F541"]
+
+[tool.mypy]
+python_version = "3.10"
+ignore_missing_imports = true
+check_untyped_defs = true
+disallow_untyped_defs = false
+disallow_incomplete_defs = false
+strict_optional = true
+disable_error_code = [
+    "arg-type",
+    "assignment",
+    "attr-defined",
+    "call-overload",
+    "index",
+    "list-item",
+    "misc",
+    "no-redef",
+    "operator",
+    "union-attr",
+    "var-annotated",
+]
+
+# Mypy baseline is lenient; Steps 4-5 will tighten types incrementally.
+[[tool.mypy.overrides]]
+module = ["analyzers.openapi_inventory", "skills.artifact_registry"]
+disable_error_code = ["import-untyped"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

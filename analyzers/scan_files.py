@@ -1,6 +1,7 @@
 """Scan files."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 
 from analyzers.repository_relevance import classify_path
@@ -97,7 +98,9 @@ def _collect_repository_files(
     return records
 
 
-def _iter_project_files(root: Path):
+def _iter_project_files(
+    root: Path, skipped_symlinks: list[Path] | None = None
+) -> Iterator[Path]:
     """Yield files under root, pruning ignored directories."""
     stack = [root]
     while stack:
@@ -107,9 +110,13 @@ def _iter_project_files(root: Path):
         except OSError:
             continue
         for entry in entries:
+            if entry.is_symlink():
+                if skipped_symlinks is not None and entry.is_file():
+                    skipped_symlinks.append(entry)
+                continue
             if entry.name in IGNORED_DIRS and entry.is_dir():
                 continue
-            if entry.is_dir() and not entry.is_symlink():
+            if entry.is_dir():
                 if classify_path(entry.relative_to(root).as_posix())[0] not in {"low", "ignored"}:
                     stack.append(entry)
             elif entry.is_file():

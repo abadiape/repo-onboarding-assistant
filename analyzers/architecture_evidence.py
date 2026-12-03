@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from analyzers.safe_io import safe_join, safe_read_bytes
 from models.models import RepositoryModel
 
 _IGNORED_AREAS = {
@@ -117,13 +118,13 @@ def _read_model_sources(model: RepositoryModel) -> str:
             selected.append(relative.as_posix())
     texts = []
     for relative in sorted(set(selected))[:80]:
-        try:
-            path = (root / relative).resolve()
-            path.relative_to(root)
-            with path.open("rb") as source:
-                texts.append(source.read(32_000).decode("utf-8", errors="replace"))
-        except (OSError, ValueError):
+        path = safe_join(root, relative)
+        if path is None:
             continue
+        content = safe_read_bytes(path, 32_000)
+        if content is None:
+            continue
+        texts.append(content.decode("utf-8", errors="replace"))
         if sum(map(len, texts)) >= 200_000:
             break
     return "\n".join(texts)[:200_000]
@@ -189,12 +190,11 @@ def _read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
             break
         remaining = 400_000 - total_bytes
         limit = min(24_000, remaining, max(1024, remaining // (len(candidates) - index)))
-        try:
-            path = (root / relative).resolve()
-            path.relative_to(root)
-            with path.open("rb") as source:
-                data = source.read(limit)
-        except (OSError, ValueError):
+        path = safe_join(root, relative)
+        if path is None:
+            continue
+        data = safe_read_bytes(path, limit)
+        if data is None:
             continue
         contents[relative] = data.decode("utf-8", errors="replace")
         total_bytes += len(data)
