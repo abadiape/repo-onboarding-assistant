@@ -115,6 +115,30 @@ def test_navigation_groups_related_views_and_keeps_artifacts_last(optional_views
     assert links == expected
 
 
+def test_critical_module_names_are_qualified_when_paths_collide():
+    hub = _framework_hub({})
+    hub["critical_modules"] = [
+        {
+            "name": name, "path": path, "tier": "Supporting", "rationale": "Evidence",
+            "domains": [], "business_impact": "Unknown", "recommendation": "Read",
+        }
+        for name, path in (
+            ("Api", "src/app/code/Mirasvit/Indexer/Api"),
+            ("Api", "src/app/code/Omnipro/Seo/Api"),
+            ("Core", "src/app/code/Mirasvit/Core"),
+            ("Core", "src/app/code/Omnipro/Core"),
+        )
+    ]
+
+    html = render_knowledge_hub_html(hub)
+    critical_modules = html.split("<h3>Critical modules</h3>", 1)[1].split("</article>", 1)[0]
+
+    assert "<li>Api (Mirasvit/Indexer/Api)</li>" in critical_modules
+    assert "<li>Api (Omnipro/Seo/Api)</li>" in critical_modules
+    assert "<li>Core (Mirasvit/Core)</li>" in critical_modules
+    assert "<li>Core (Omnipro/Core)</li>" in critical_modules
+
+
 def test_hub_preserves_inferred_edges_and_escapes_untrusted_names():
     model = RepositoryModel(repository_name='<script>alert("x")</script>')
     architecture = ArchitectureModel(
