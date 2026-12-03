@@ -4,7 +4,7 @@ import pytest
 
 from analyzers.repository_archetype import analyze_repository_archetype
 from analyzers.repository_scan import scan_repository
-from analyzers.technical_onboarding import repository_purpose
+from analyzers.technical_onboarding import TechnicalTopic, repository_purpose, technical_plan
 from models.models import RepositoryModel
 from models.repository_archetype import RepositoryArchetype
 from skills.onboarding_skill import run_onboarding
@@ -62,6 +62,20 @@ def test_readme_evidence_preserves_the_sentence_that_actually_matched():
     result = analyze_repository_archetype(model)
     assert "README summary: It provides a developer tool for analyzing code." in result.evidence
     assert "README summary: A general introduction." not in result.evidence
+
+
+def test_dependency_framework_description_does_not_classify_the_project(tmp_path):
+    (tmp_path / "README.md").write_text(
+        "# User API\n\nA small API. FastAPI is a powerful web framework for building APIs.\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.py").write_text("from fastapi import FastAPI\n", encoding="utf-8")
+    model = scan_repository(tmp_path)
+    assert "fastapi" in model.framework_resolution["detected_frameworks"]
+    assert analyze_repository_archetype(model).archetype == RepositoryArchetype.UNKNOWN
+
+    model.readme_summary += " This project is a web framework for custom applications."
+    assert analyze_repository_archetype(model).archetype == RepositoryArchetype.FRAMEWORK
 
 
 @pytest.mark.parametrize(("description", "expected"), [
@@ -204,3 +218,57 @@ def test_public_package_api_is_recommended_even_with_cli_entrypoint(tmp_path):
     assert "cli.py" in architecture["entry_points"]
     assert architecture["public_api_entry_points"] == ["src/tool/__init__.py"]
     assert "src/tool/__init__.py" in hub["learning_path"][0]["detail"]
+
+
+def test_technical_plan_deduplicates_document_references_without_padding():
+    plan = technical_plan(RepositoryArchetype.FRAMEWORK, [
+        TechnicalTopic("Core Abstractions", ["README.md:6"]),
+        TechnicalTopic("Request Lifecycle", ["README.md:60"]),
+        TechnicalTopic("Extension Points", ["README.md:33"]),
+    ])
+    assert len(plan) == 1
+    assert "README.md:6" in plan[0]["detail"]
+    assert not any(step["title"] == "Repository purpose" for step in plan)
+
+
+def test_small_api_plan_uses_routes_and_local_imports_without_five_day_padding(tmp_path):
+    repo = tmp_path / "api"
+    (repo / "app").mkdir(parents=True)
+    (repo / "README.md").write_text(
+        "# User API\n\nA small API. FastAPI is a web framework for building APIs.\n"
+        "\n## Routes\n\nRequests use routing and dependencies.\n", encoding="utf-8",
+    )
+    (repo / "app" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "app" / "models.py").write_text("class User:\n    pass\n", encoding="utf-8")
+    (repo / "main.py").write_text(
+        "from fastapi import FastAPI\nfrom app.models import User\n"
+        "app = FastAPI()\n@app.post('/users/')\ndef create_user():\n    return User()\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    run_onboarding(repo, out)
+    hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
+    assert hub["repository_archetype"]["archetype"] == "unknown"
+    plan = hub["learning_path"]
+    assert len(plan) == 3
+    text = " ".join(step["detail"] for step in plan)
+    assert text.count("README.md") == 1
+    assert "POST /users/" in text and "main.create_user" in text
+    assert "main.py" in text and "app/models.py" in text
+    assert "Run the documented tests" not in text
+    html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
+    guide = html.split('<section id="overview">', 1)[1].split("</section>", 1)[0]
+    assert "Detected API routes" in guide and "POST /users/" in guide
+    assert "main.create_user" in guide and "main.py" in guide
+    assert "Inferred archetype: Framework" not in guide
+    assert "Primary workflow:" not in guide and "Primary capability:" not in guide
+    learning = html.split('<section id="learning-path">', 1)[1].split("</section>", 1)[0]
+    assert "<code>POST /users/</code>" in learning
+    assert "<code>main.create_user</code>" in learning and "<code>app.models.User</code>" in learning
+    assert "not a runtime trace" in learning
+    week = html.split('<section id="week">', 1)[1].split("</section>", 1)[0]
+    assert "Step 1" in week and "Step 3" in week and "Day 1" not in week
+    assert "at your own pace" in week
+    for name in ("first_week_onboarding.md", "first_week_story.md"):
+        markdown = (out / name).read_text(encoding="utf-8")
+        assert "## Step 3:" in markdown and "## Day " not in markdown

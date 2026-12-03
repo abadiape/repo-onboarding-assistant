@@ -236,7 +236,11 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
     resolution = model.framework_resolution
     frameworks = resolution.get("frameworks", {})
     if not frameworks:
-        return '<p class="empty">No supported framework or registration declarations detected.</p>'
+        conventions = resolution.get("detected_conventions", [])
+        return (
+            '<p class="conventions"><strong>Detected conventions:</strong> '
+            + _escape(", ".join(_framework_label(name) for name in conventions)) + ".</p>"
+        ) if conventions else ""
     symbol_names = {symbol.id: symbol.qualified_name for symbol in model.symbols}
     cards = []
     for framework, summary in frameworks.items():
@@ -365,15 +369,91 @@ def render_dashboard_html(
         "</div></article>"
         for step in insights.learning_path
     )
-    if not learning_steps:
-        learning_steps = '<p class="empty">No learning path steps available.</p>'
-
-    overview = insights.summary or "No repository overview is available."
     total_calls = len(model.call_edges)
     resolved_calls = sum(edge.callee_id is not None for edge in model.call_edges)
     average_confidence = sum(edge.confidence for edge in model.call_edges) / total_calls if total_calls else 0.0
     if call_graph_analysis is None:
         call_graph_analysis = CallGraphIndex(model.symbols, model.call_edges).analyze()
+    has_call_graph = bool(call_graph_analysis["total_nodes"] or total_calls)
+    graph_content = f"""
+      <div id="call-graph">
+        <h3>Static Call Discovery</h3>
+        <p class="section-intro">Static call discovery helps explore possible connections between local symbols. These calls are not evidence of runtime execution or reachability.</p>
+        <p>Fan-in and fan-out count distinct resolved neighbors; unresolved calls have no target.</p>
+        <div class="metric-grid" aria-label="Call graph summary">
+          <div class="metric-card"><span>Symbols in catalog</span><strong>{call_graph_analysis["total_nodes"]}</strong></div>
+          <div class="metric-card"><span>Call sites with a resolved target</span><strong>{resolved_calls} / {total_calls}</strong></div>
+          <div class="metric-card"><span>Resolved call rate</span><strong>{call_graph_analysis["resolution_rate"]:.1%}</strong></div>
+          <div class="metric-card"><span>Average resolution confidence</span><strong>{average_confidence:.2f}</strong></div>
+        </div>
+        <details class="call-graph-details">
+          <summary>Detailed connectivity and symbol rankings</summary>
+          <ul>
+          <li>Total nodes: {call_graph_analysis["total_nodes"]}</li>
+          <li>Total call edges: {total_calls}</li>
+          <li>Resolved call edges: {resolved_calls}</li>
+          <li>Unresolved call edges: {total_calls - resolved_calls}</li>
+          <li>Resolution rate: {call_graph_analysis["resolution_rate"]:.1%}</li>
+          <li>Average resolution confidence: {average_confidence:.2f}</li>
+          <li>Isolated symbols: {call_graph_analysis["isolated_symbol_count"]}</li>
+          <li>Root symbols: {call_graph_analysis["root_symbol_count"]}</li>
+          <li>Leaf symbols: {call_graph_analysis["leaf_symbol_count"]}</li>
+          <li>Resolved dependency coverage: {call_graph_analysis["resolved_dependency_coverage"]:.1%}</li>
+          <li>Largest weakly connected component coverage: {call_graph_analysis["largest_component_coverage"]:.1%}</li>
+          </ul>
+          {"<h3>Top Fan-In Symbols</h3>" + _render_call_ranking(call_graph_analysis["top_fan_in"]) if call_graph_analysis["top_fan_in"] else ""}
+          {"<h3>Top Fan-Out Symbols</h3>" + _render_call_ranking(call_graph_analysis["top_fan_out"]) if call_graph_analysis["top_fan_out"] else ""}
+        </details>
+        <p><a href="call_graph_analysis.json">View call graph analysis</a></p>
+        <p><a href="resolution_gap_report.json">View resolution gaps</a> ·
+        <a href="model_relationships.json">View model field references</a></p>
+      </div>
+    """ if has_call_graph else ""
+    overview = (
+        (f'<p class="overview">{_inline_markdown(insights.summary)}</p>' if insights.summary.strip() else "")
+        + graph_content
+    )
+    nonempty_diagrams = {name: source for name, source in diagrams.items() if source.strip()}
+    framework_content = _render_framework_relationships(model)
+    sections = [
+        ("overview", "Overview", "Repository Overview", overview),
+        ("summary", "Architecture", "Summary", (
+            f'<div class="summary-content">{_render_markdown(summary_markdown)}</div>'
+            if summary_markdown.strip() else ""
+        )),
+        ("components", "Primary Components", "Primary Components", (
+            '<p>Project-owned areas are inferred from repository conventions.</p>'
+            + _render_areas(architecture)
+            if architecture and architecture.repository_relevance.areas else ""
+        )),
+        ("diagrams", "Diagrams", "Generated Mermaid Diagrams", (
+            '<p class="empty">Diagrams render in your browser. Rendering uses a pinned Mermaid.js CDN asset; source remains available if it cannot load.</p>'
+            + _render_diagrams(nonempty_diagrams) if nonempty_diagrams else ""
+        )),
+        ("learning-path", "Learning Path", "Learning Path", learning_steps),
+        ("languages", "Languages", "Detected Languages", (
+            _chips(model.languages, "") if model.languages else ""
+        )),
+        ("frameworks", "Frameworks", "Frameworks", (
+            _chips(model.frameworks, "") if model.frameworks else ""
+        )),
+        ("framework-relationships", "Framework Relationships", "Static Framework Relationships", (
+            '<p>Bounded source declarations only; not evidence of runtime activation or a call graph.</p>'
+            + framework_content if framework_content else ""
+        )),
+        ("dependencies", "Dependencies", "Dependencies", (
+            _render_dependencies(model) if relevant_model(model).dependencies or model.locked_dependencies else ""
+        )),
+    ]
+    navigation = "".join(
+        f'<a href="#{anchor}">{_escape(label)}</a>'
+        for anchor, label, _, content in sections if content
+    ) + ('<a href="#call-graph">Call Graph</a>' if has_call_graph else "")
+    navigation_html = f'<nav aria-label="Dashboard sections">{navigation}</nav>' if navigation else ""
+    section_html = "".join(
+        f'<section id="{anchor}"><h2>{_escape(title)}</h2>{content}</section>'
+        for anchor, _, title, content in sections if content
+    )
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -490,88 +570,9 @@ def render_dashboard_html(
     <h1>{_escape(model.repository_name)}</h1>
     <p>Repository onboarding dashboard</p>
   </header>
-  <nav aria-label="Dashboard sections">
-    <a href="#overview">Overview</a><a href="#summary">Architecture</a>
-    <a href="#components">Primary Components</a><a href="#diagrams">Diagrams</a>
-    <a href="#learning-path">Learning Path</a>
-    <a href="#languages">Languages</a><a href="#frameworks">Frameworks</a>
-    <a href="#framework-relationships">Framework Relationships</a><a href="#dependencies">Dependencies</a>
-    <a href="#call-graph">Call Graph</a>
-  </nav>
+  {navigation_html}
   <main>
-    <section id="overview">
-      <h2>Repository Overview</h2>
-      <p class="overview">{_inline_markdown(overview)}</p>
-      <div id="call-graph">
-        <h3>Static Call Discovery</h3>
-        <p class="section-intro">Static call discovery helps explore possible connections between local symbols. These calls are not evidence of runtime execution or reachability.</p>
-        <p>Fan-in and fan-out count distinct resolved neighbors; unresolved calls have no target.</p>
-        <div class="metric-grid" aria-label="Call graph summary">
-          <div class="metric-card"><span>Symbols in catalog</span><strong>{call_graph_analysis["total_nodes"]}</strong></div>
-          <div class="metric-card"><span>Call sites with a resolved target</span><strong>{resolved_calls} / {total_calls}</strong></div>
-          <div class="metric-card"><span>Resolved call rate</span><strong>{call_graph_analysis["resolution_rate"]:.1%}</strong></div>
-          <div class="metric-card"><span>Average resolution confidence</span><strong>{average_confidence:.2f}</strong></div>
-        </div>
-        <details class="call-graph-details">
-          <summary>Detailed connectivity and symbol rankings</summary>
-          <ul>
-          <li>Total nodes: {call_graph_analysis["total_nodes"]}</li>
-          <li>Total call edges: {total_calls}</li>
-          <li>Resolved call edges: {resolved_calls}</li>
-          <li>Unresolved call edges: {total_calls - resolved_calls}</li>
-          <li>Resolution rate: {call_graph_analysis["resolution_rate"]:.1%}</li>
-          <li>Average resolution confidence: {average_confidence:.2f}</li>
-          <li>Isolated symbols: {call_graph_analysis["isolated_symbol_count"]}</li>
-          <li>Root symbols: {call_graph_analysis["root_symbol_count"]}</li>
-          <li>Leaf symbols: {call_graph_analysis["leaf_symbol_count"]}</li>
-          <li>Resolved dependency coverage: {call_graph_analysis["resolved_dependency_coverage"]:.1%}</li>
-          <li>Largest weakly connected component coverage: {call_graph_analysis["largest_component_coverage"]:.1%}</li>
-          </ul>
-          <h3>Top Fan-In Symbols</h3>
-          {_render_call_ranking(call_graph_analysis["top_fan_in"])}
-          <h3>Top Fan-Out Symbols</h3>
-          {_render_call_ranking(call_graph_analysis["top_fan_out"])}
-        </details>
-        <p><a href="call_graph_analysis.json">View call graph analysis</a></p>
-        <p><a href="resolution_gap_report.json">View resolution gaps</a> ·
-        <a href="model_relationships.json">View model field references</a></p>
-      </div>
-    </section>
-    <section id="summary">
-      <h2>Summary</h2>
-      <div class="summary-content">{_render_markdown(summary_markdown)}</div>
-    </section>
-    <section id="components">
-      <h2>Primary Components</h2>
-      <p>Project-owned areas are inferred from repository conventions.</p>
-      {_render_areas(architecture)}
-    </section>
-    <section id="diagrams">
-      <h2>Generated Mermaid Diagrams</h2>
-      <p class="empty">Diagrams render in your browser. Rendering uses a pinned Mermaid.js CDN asset; source remains available if it cannot load.</p>
-      {_render_diagrams(diagrams)}
-    </section>
-    <section id="learning-path">
-      <h2>Learning Path</h2>
-      {learning_steps}
-    </section>
-    <section id="languages">
-      <h2>Detected Languages</h2>
-      {_chips(model.languages, "No languages detected.")}
-    </section>
-    <section id="frameworks">
-      <h2>Frameworks</h2>
-      {_chips(model.frameworks, "No frameworks detected.")}
-    </section>
-    <section id="framework-relationships">
-      <h2>Static Framework Relationships</h2>
-      <p>Bounded source declarations only; not evidence of runtime activation or a call graph.</p>
-      {_render_framework_relationships(model)}
-    </section>
-    <section id="dependencies">
-      <h2>Dependencies</h2>
-      {_render_dependencies(model)}
-    </section>
+    {section_html}
   </main>
 </body>
 </html>

@@ -33,17 +33,26 @@ def render_business_domains_markdown(
                 (f"**Business impact:** {impact.business_impact}; "
                 f"**evidence confidence:** {impact.confidence:.0%} (heuristic)."),
                 "",
-                "**Suggested starting module:** "
-                + (f"`{impact.starting_module}`" if impact.starting_module else "None identified"),
-                "",
-                f"**Learning recommendation:** {impact.learning_recommendation}",
-                "",
-                "**Suggested learning order:** "
-                + (", ".join(f"`{name}`" for name in order) or "Confirm a starting point with a maintainer")
-                + (f" (+{len(impact.learning_order) - 5} more in `domain_map.json`)"
-                   if len(impact.learning_order) > 5 else ""),
-                "",
             ]
+            if impact.starting_module:
+                lines += [f"**Suggested starting module:** `{impact.starting_module}`", ""]
+            elif impact.source_locations:
+                lines += [
+                    f"**Suggested starting file:** `{impact.source_locations[0]}` "
+                    "(matched by path name; confirm relevance).", "",
+                ]
+                if len(impact.source_locations) > 1:
+                    lines += ["**Related source files:** "
+                              + ", ".join(f"`{path}`" for path in impact.source_locations[1:]), ""]
+            lines += [f"**Learning recommendation:** {impact.learning_recommendation}", ""]
+            if order:
+                lines += [
+                    "**Suggested learning order:** "
+                    + ", ".join(f"`{name}`" for name in order)
+                    + (f" (+{len(impact.learning_order) - 5} more in `domain_map.json`)"
+                       if len(impact.learning_order) > 5 else ""),
+                    "",
+                ]
         else:
             lines += [
                 "**Related modules:** "

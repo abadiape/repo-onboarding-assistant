@@ -5,7 +5,10 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
+from analyzers.architectural_insights import ArchitecturalInsights
 from analyzers.repository_relevance import classify_path
+from analyzers.technical_onboarding import local_import_paths
+from models.business_insights import BusinessInsights
 from models.models import RepositoryModel
 from models.onboarding_experience import (
     CoreConcept, DeferredArea, LearningStep, OnboardingExperience, Recommendation,
@@ -35,6 +38,19 @@ def _defer_reason(path: str) -> str:
     return ""
 
 
+def _application_source(path: str) -> bool:
+    parsed = PurePosixPath(path)
+    parts = parsed.parts
+    name = parsed.name.casefold()
+    return (
+        _safe_path(path) and not any(part.startswith(".") for part in parts)
+        and not {part.casefold() for part in parts} & {"migrations", "__tests__"}
+        and not name.startswith("test_") and not parsed.stem.casefold().endswith("_test")
+        and ".test." not in name and ".spec." not in name and name != "conftest.py"
+        and classify_path(path)[1] == "application" and not _defer_reason(path)
+    )
+
+
 def generate_onboarding_experience(
     model: RepositoryModel,
     purpose: str,
@@ -42,15 +58,25 @@ def generate_onboarding_experience(
     workflows: list[dict[str, Any]],
     capabilities: list[dict[str, Any]],
     findings: list[dict[str, Any]],
+    *,
+    architectural_insights: ArchitecturalInsights | None = None,
+    business_insights: BusinessInsights | None = None,
 ) -> OnboardingExperience:
     """Build bounded, deterministic guidance; rankings are used only for selection."""
     paths = {item.path for item in model.files if _safe_path(item.path)}
     documents = sorted(
         (path for path in paths if PurePosixPath(path).name.lower() in {
             "readme", "readme.md", "readme.rst", "skill.md",
-        }),
+        } and not any(part.startswith(".") for part in PurePosixPath(path).parts)
+         and not _defer_reason(path)),
         key=lambda path: (PurePosixPath(path).name.lower() == "skill.md", path.count("/"), path),
     )[:2]
+    if documents and "/" not in documents[0]:
+        documents = documents[:1]
+    source_paths = {
+        item.path for item in model.files
+        if item.kind == "source" and _application_source(item.path)
+    }
     workflow_by_name = {item["name"]: item for item in workflows}
     capability_by_name = {item["name"]: item for item in capabilities}
     finding_by_name = {item["title"]: item for item in findings}
@@ -92,21 +118,104 @@ def generate_onboarding_experience(
     available = paths - set(documents)
     candidates = [
         item for item in narrative.critical_components
-        if item.name in available and classify_path(item.name)[1] == "application"
-        and not _defer_reason(item.name)
+        if item.name in source_paths and _application_source(item.name)
     ]
     entry_paths = {item.name for item in narrative.start_here if item.type == "entry_point"}
     entry_paths.update(path for path in model.entry_points if path in available)
     entry_paths.update(item.name for item in candidates if any(
         evidence["type"] == "entry_point" for evidence in item.evidence
     ))
-    entry = next((item.name for item in candidates if item.name in entry_paths), None)
+    entry_evidence: dict[str, Any] | None = None
+    chosen_flow: dict[str, Any] | None = None
+    if architectural_insights:
+        entries = [
+            item for item in architectural_insights.entry_points
+            if item.get("file") in source_paths and item.get("symbol")
+        ]
+        flows = []
+        for flow in architectural_insights.execution_flows:
+            flow_entry = flow.get("entry_point", {})
+            flow_steps = flow.get("steps", [])[:4]
+            if (
+                len(flow_steps) >= 2
+                and all(step.get("file") in source_paths and step.get("symbol") for step in flow_steps)
+                and any(item.get("symbol_id") == flow_entry.get("symbol_id")
+                        and item.get("file") == flow_entry.get("file")
+                        and item.get("symbol") == flow_entry.get("symbol")
+                        for item in entries)
+            ):
+                flows.append(flow)
+        route_types = {"FastAPI Route", "Flask Route", "Django View", "Framework Route"}
+        chosen_flow = next(
+            (flow for flow in flows if flow["entry_point"].get("type") in route_types),
+            flows[0] if flows else None,
+        )
+        if chosen_flow:
+            entry_evidence = chosen_flow["entry_point"]
+        elif entries:
+            entry_evidence = next((item for item in entries if item.get("type") in route_types), entries[0])
+    entry = (
+        entry_evidence["file"] if entry_evidence
+        else next((item.name for item in candidates if item.name in entry_paths), None)
+    )
     if entry:
         files.append(RecommendedFile(entry, "A detected entry point for following execution.", "High"))
+        objective = "Trace how an invocation reaches the main work."
+        if entry_evidence:
+            methods = entry_evidence.get("http_methods", [])
+            route = entry_evidence.get("route")
+            declaration = " ".join(part for part in (", ".join(methods), str(route) if route else "") if part)
+            objective = (
+                (f"Inspect the static route declaration `{declaration}`. " if declaration else "")
+                + f"Read `{entry_evidence['symbol']}` and investigate how it begins the work."
+            )
         steps.append(LearningStep(
-            "Follow an entry point", "Trace how an invocation reaches the main work.",
+            "Follow an entry point", objective,
             [entry], "Understand how execution starts and where to explore next.",
         ))
+    if chosen_flow:
+        flow_steps = chosen_flow["steps"][:4]
+        flow_files = list(dict.fromkeys(
+            item["file"] for item in flow_steps if item["file"] != entry
+        ))
+        files.extend(RecommendedFile(path, "A source file in the representative static call path.", "High")
+                     for path in flow_files)
+        steps.append(LearningStep(
+            "Trace a local call path",
+            "Follow these resolved static calls: "
+            + " → ".join(f"`{item['symbol']}`" for item in flow_steps)
+            + ". This is not a runtime trace.",
+            flow_files,
+            "Explain how the entry point connects to local code and verify the behavior.",
+        ))
+    if entry:
+        used_paths = {item.path for item in files}
+        imports = [path for path in local_import_paths(model, entry, source_paths)
+                   if path not in used_paths][:3]
+        if imports:
+            files.extend(RecommendedFile(path, "A local import of the selected entry-point file.", "Medium")
+                         for path in imports)
+            steps.append(LearningStep(
+                "Inspect local dependencies",
+                "Review these local imports of the entry-point file and confirm their roles.",
+                imports, "Identify supporting code used by the entry-point module.",
+            ))
+    if business_insights:
+        domain_count = 0
+        for domain in business_insights.domain_impacts:
+            if domain_count >= 3:
+                break
+            used_paths = {item.path for item in files}
+            location = next((path for path in domain.source_locations
+                             if path in source_paths and path not in used_paths), None)
+            if location:
+                files.append(RecommendedFile(location, f"Path-name match for the {domain.name} domain.", "Medium"))
+                steps.append(LearningStep(
+                    f"Explore the {domain.name} domain",
+                    f"{domain.rationale} This source path matched the domain by name; confirm its role.",
+                    [location], f"Explain how the selected code relates to {domain.name}.",
+                ))
+                domain_count += 1
     concepts = []
     for capability in ranked_capabilities[:5]:
         name = capability["name"]
@@ -122,8 +231,7 @@ def generate_onboarding_experience(
         possible = [
             path for path in source_paths & available
             if path not in {item.path for item in files}
-            and classify_path(path)[1] == "application"
-            and not _defer_reason(path)
+            and path in source_paths
             and PurePosixPath(path).name != "__init__.py"
         ]
         possible.sort(key=lambda path: (
@@ -131,11 +239,23 @@ def generate_onboarding_experience(
             candidate_order.get(path, len(candidates)), path,
         ))
         chosen = possible[0] if possible else None
-        if chosen and len(steps) < 5:
+        if chosen and len(steps) < 9:
             files.append(RecommendedFile(chosen, f"Explore the implementation of {name}.", "High" if len(files) < 3 else "Medium"))
             steps.append(LearningStep(
                 f"Explore {name}", description or f"Understand {name.lower()}.", [chosen],
                 f"Explain how {name.lower()} contributes to the repository.",
+            ))
+    if architectural_insights:
+        dependencies = list(dict.fromkeys(
+            architectural_insights.dependency_overview.get("data_stores", [])
+            + architectural_insights.dependency_overview.get("external_dependencies", [])
+        ))[:5]
+        if dependencies:
+            steps.append(LearningStep(
+                "Review persistence and integrations",
+                "Investigate the detected technology signals: " + ", ".join(dependencies)
+                + ". Confirm their actual configuration and use.",
+                [], "Identify the relevant persistence and integration boundaries.",
             ))
     if not concepts and workflow:
         concepts.append(CoreConcept(

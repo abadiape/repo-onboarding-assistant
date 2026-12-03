@@ -10,7 +10,9 @@ from analyzers.business_insights import (
     render_first_week_onboarding_markdown,
 )
 from analyzers.domain_discovery import BusinessDomain, CustomModule, DomainDiscovery
+from artifacts.domain_reports import render_business_domains_markdown
 from models.architecture_model import ArchitectureModel
+from models.models import RepositoryFile, RepositoryModel
 from skills.onboarding_skill import run_onboarding
 
 
@@ -243,6 +245,47 @@ def test_impact_is_separate_from_confidence_and_module_rank_covers_domains():
     assert week.count("## Day ") == 5
     assert "Magento architecture" in week
     assert "None" not in week
+
+
+def test_business_domains_use_application_source_paths_when_no_custom_module_exists():
+    paths = [
+        "shop/payment/models.py", "shop/payment/service.py", "shop/payment/test_api.py",
+        "shop/payment/tests/test_payment.py", "shop/payment/migrations/0001.py",
+        "shop/fixtures/payment.py", ".semgrep/payment.py", "vendor/payment.py",
+        "shop/catalog/models.py", "shop/order/OrderView.tsx",
+        "shop/promotion/promotion_bulk_delete.py", "shop/promotion/promotion_create.py",
+    ]
+    model = RepositoryModel(
+        repository_name="shop",
+        files=[RepositoryFile(path, "source") for path in paths],
+    )
+    discovery = DomainDiscovery(
+        domains=[
+            BusinessDomain("Payments", "medium", ["Handles payments."], [], ["shop/payment/models.py"]),
+            BusinessDomain("Loyalty", "medium", ["Rewards customers."], [], ["README.md"]),
+            BusinessDomain("Catalog", "high", ["Product information."], ["Catalog"], ["shop/catalog/models.py"]),
+            BusinessDomain("Orders", "medium", ["Handles orders."], [], ["shop/order/OrderView.tsx"]),
+            BusinessDomain("Marketing", "medium", ["Promotions."], [], ["shop/promotion/promotion_create.py"]),
+        ],
+        custom_modules=[CustomModule("Catalog", "app/code/Company/Catalog", "custom module")],
+    )
+    insights = analyze_business_insights(ArchitectureModel("Shop", "application", ""), discovery, model=model)
+    impacts = {item.name: item for item in insights.domain_impacts}
+    assert impacts["Payments"].source_locations == ["shop/payment/models.py", "shop/payment/service.py"]
+    assert impacts["Payments"].starting_module is None
+    assert impacts["Payments"].learning_order == []
+    assert "identified by its path name" in impacts["Payments"].learning_recommendation
+    assert impacts["Loyalty"].source_locations == []
+    assert impacts["Orders"].source_locations == ["shop/order/OrderView.tsx"]
+    assert impacts["Marketing"].source_locations[0] == "shop/promotion/promotion_create.py"
+    assert impacts["Catalog"].starting_module == "Catalog"
+    assert impacts["Catalog"].source_locations == []
+
+    report = render_business_domains_markdown(discovery, insights=insights)
+    payments = report.split("## Payments", 1)[1].split("\n## ", 1)[0]
+    assert "**Suggested starting file:** `shop/payment/models.py`" in payments
+    assert "**Related source files:** `shop/payment/service.py`" in payments
+    assert "**Suggested learning order:**" not in payments
 
 
 def test_erp_domain_guidance_does_not_invent_external_service():

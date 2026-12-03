@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import sys
+from html import escape
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -151,15 +152,36 @@ def test_artifact_explorer_shows_descriptions_and_preserves_safe_links():
     hub = _framework_hub({})
     hub["artifacts"] = ["summary.md", "unknown <file>.json"]
     hub["artifact_descriptions"] = {"summary.md": "Overview of <repository> & setup."}
+    hub["artifact_sizes"] = {"summary.md": 1536}
 
     section = _section(render_knowledge_hub_html(hub), "artifacts")
-    assert '<dt><a href="summary.md">summary.md</a></dt>' in section
-    assert "<dd>Overview of &lt;repository&gt; &amp; setup.</dd>" in section
+    assert '<th scope="row"><a href="summary.md">summary.md</a></th>' in section
+    assert "<td>Overview of &lt;repository&gt; &amp; setup.</td>" in section
+    assert '<th scope="col">Size</th>' in section
+    assert '<td title="1536 bytes">1.5 KiB</td>' in section
     assert '<a href="unknown%20%3Cfile%3E.json">unknown &lt;file&gt;.json</a>' in section
-    assert "<dd>Description unavailable.</dd>" in section
+    assert "<td>Description unavailable.</td><td>Unavailable</td>" in section
 
     hub["artifacts"] = []
     assert "No artifacts are available." in _section(render_knowledge_hub_html(hub), "artifacts")
+
+
+@pytest.mark.parametrize(("size", "warning"), [(25 * 1024 * 1024 - 1, False), (25 * 1024 * 1024, True)])
+def test_large_relationship_artifact_warns_at_reference_and_in_explorer(size, warning):
+    hub = _framework_hub({})
+    hub["artifacts"] = ["repository_knowledge.json"]
+    hub["artifact_sizes"] = {"repository_knowledge.json": size}
+    item = {
+        "source_name": "source", "target_name": "target", "evidence": [],
+        "direct_observation": True, "confidence": 0.8,
+    }
+    hub["symbol_relationships"]["imports"] = {"count": 101, "items": [item] * 101}
+    html = render_knowledge_hub_html(hub)
+    architecture = _section(html, "architecture")
+    explorer = _section(html, "artifacts")
+    assert ("opening it in an editor may be slow or fail" in architecture) == warning
+    assert ("Large file; may be slow to open." in explorer) == warning
+    assert f'title="{size} bytes"' in explorer
 
 
 def test_architecture_diagram_groups_destinations_by_source_and_type():
@@ -253,6 +275,8 @@ def test_architectural_flow_cards_escape_symbols_and_show_empty_activities():
     assert "<symbol>" not in html
     assert "None identified" in html
     assert "2 execution paths" in html
+    assert ('<p><strong>Representative path:</strong></p><ol class="representative-path">'
+            '<li><code>main</code></li><li><code>&lt;symbol&gt;</code></li></ol>') in html
 
 
 def test_execution_paths_share_starting_steps_and_keep_distinct_branches():
@@ -292,6 +316,70 @@ def test_execution_paths_share_starting_steps_and_keep_distinct_branches():
     assert "<strong>other</strong>" in section
 
 
+@pytest.mark.parametrize("has_artifact", [False, True])
+def test_execution_path_limit_highlights_full_artifact_when_available(has_artifact):
+    hub = _framework_hub({})
+    hub["artifacts"] = ["execution_flows.json"] if has_artifact else []
+    hub["architecture"]["resolved_execution_flows"] = [{
+        "name": f"Path {index}", "entry_point": {"symbol_id": str(index), "type": "Script"},
+        "steps": [{"symbol": f"entry{index}", "role": "logic", "file": "app.py"}],
+    } for index in range(13)]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert "Showing 12 of 13 execution paths." in section
+    assert "Path 11" in section and "Path 12" not in section
+    assert ('<a href="execution_flows.json"><code>execution_flows.json</code></a>' in section) == has_artifact
+    assert ("The full list is not available in this report." in section) != has_artifact
+
+
+@pytest.mark.parametrize("count", [2, 6, 101])
+def test_architectural_layer_components_are_readable_and_bounded(count):
+    hub = _framework_hub({})
+    hub["artifacts"] = ["architecture_map.json"]
+    components = [{
+        "id": f"item{index}", "name": f"Component <{index}>",
+        "type": "application", "description": "A useful role.",
+        "locations": [f"src/<{index}>.py"],
+    } for index in range(count)]
+    description = " ".join(
+        f'{item["name"]}: {item["description"]} Example: {item["locations"][0]}.'
+        for item in components
+    )
+    hub["architecture"]["components"] = components
+    hub["architecture"]["layers"] = [{
+        "name": "Application Layer", "description": description,
+        "components": [item["id"] for item in components],
+    }]
+    html = render_knowledge_hub_html(hub)
+    section = html.split('<div class="block" id="arch-layers">', 1)[1].split(
+        '<div class="block" id="arch-components">', 1,
+    )[0]
+    assert "<strong>Component &lt;0&gt;</strong> — A useful role." in section
+    assert "<code>src/&lt;0&gt;.py</code>" in section
+    assert section.count("<li>") == min(count, 100)
+    if count > 5:
+        assert f"<summary>Show {min(count, 100) - 5} more components</summary>" in section
+    else:
+        assert "layer-more" not in section
+    if count > 100:
+        assert "This report includes 100 of 101 components." in section
+        assert '<a href="architecture_map.json"><code>architecture_map.json</code></a>' in section
+        assert "Component &lt;100&gt;" not in section
+
+
+def test_architectural_layer_keeps_non_generated_description():
+    hub = _framework_hub({})
+    hub["architecture"]["components"] = [{
+        "id": "present", "name": "Present", "type": "domain",
+        "description": "Different description.", "locations": [],
+    }]
+    hub["architecture"]["layers"] = [{
+        "name": "Layer", "description": "Unique <layer> explanation.",
+        "components": ["present"],
+    }]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert "Unique &lt;layer&gt; explanation." in section
+
+
 def test_symbol_relationships_keep_all_evidence_and_disclose_only_extra_entries():
     relationships = [
         Relationship(
@@ -318,8 +406,87 @@ def test_symbol_relationships_keep_all_evidence_and_disclose_only_extra_entries(
     assert "Inheritance (7)" in section
     assert section.count("data-relationship-index=") == 7
     assert 'aria-controls="symbol-relationships-2">Show 2 more</button>' in section
+    assert "Expand a relationship type to see its evidence." in section
+    assert "Five examples are shown initially; use Show more for additional examples." in section
+    card = section.split('<details class="card symbol-relationship-group">', 1)[1].split("</details>", 1)[0]
+    assert card.startswith("<summary><h3>Inheritance (7)</h3></summary>")
+    assert 'aria-controls="symbol-relationships-2">Show 2 more</button>' in card
     assert "evidence 6" in section
     assert 'data-relationship-index="6" hidden' not in section
+
+    group["items"] = group["items"][:5]
+    group["count"] = 5
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert 'class="relationship-disclosure"' not in section
+    assert "Five examples are shown initially; use Show more for additional examples." not in section
+
+
+def test_symbol_relationships_show_separate_escaped_endpoints_and_evidence():
+    hub = _framework_hub({})
+    hub["symbol_relationships"]["imports"] = {"count": 2, "items": [
+        {"source_name": "app.<source>", "target_name": "unresolved:python:<target>",
+         "evidence": [{"path": "src/<app>.py", "line": 7, "detector": "test",
+                       "extract": "import <target>"}],
+         "direct_observation": True, "confidence": 0.9},
+        {"source_name": "app.other", "target_name": "app.target", "evidence": [],
+         "direct_observation": False, "confidence": 0.5},
+    ]}
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert '<strong>From:</strong> <code>app.&lt;source&gt;</code>' in section
+    assert '<strong>To:</strong> <code>unresolved:python:&lt;target&gt;</code>' in section
+    assert '<strong>Evidence:</strong> <code>src/&lt;app&gt;.py:7</code> (test)' in section
+    assert '<strong>Source excerpt:</strong> <code>import &lt;target&gt;</code>' in section
+    assert "observed syntax, confidence 0.9" in section
+    assert "inferred, confidence 0.5" in section and "Evidence unavailable." in section
+
+
+def test_major_component_locations_are_individually_highlighted():
+    hub = _framework_hub({})
+    hub["architecture"]["components"] = [{
+        "id": "component", "name": "Component", "description": "Description",
+        "locations": ["src/<one>.py", "src/two.py", "src/three.py"],
+    }]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert ('<strong>Example locations:</strong> <code>src/&lt;one&gt;.py</code>, '
+            '<code>src/two.py</code>') in section
+    assert "src/three.py" not in section
+
+
+@pytest.mark.parametrize("count", [100, 101, 1000])
+def test_symbol_relationships_limit_inline_evidence_but_preserve_full_data(count):
+    hub = _framework_hub({})
+    hub["artifacts"] = ["repository_knowledge.json"]
+    items = [{
+        "source_name": f"source:{index}", "target_name": f"target:{index}",
+        "evidence": [{"path": "src/app.py", "line": index, "detector": "test", "extract": "evidence"}],
+        "direct_observation": True, "confidence": 0.8,
+    } for index in range(count)]
+    hub["symbol_relationships"]["imports"] = {"count": count, "items": items}
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert f"Imports ({count})" in section
+    assert section.count("data-relationship-index=") == 100
+    assert "Show 95 more" in section and "source:99" in section
+    assert "source:100" not in section
+    assert (f"This report includes 100 of {count} relationships." in section) == (count > 100)
+    assert ('href="repository_knowledge.json"' in section) == (count > 100)
+    if count > 100:
+        assert 'download>repository_knowledge.json</a> under <code>imports</code>' in section
+    assert len(hub["symbol_relationships"]["imports"]["items"]) == count
+
+
+@pytest.mark.parametrize("artifacts", [[], ["knowledge_hub.json"]])
+def test_relationship_limit_uses_available_artifacts_only(artifacts):
+    hub = _framework_hub({})
+    hub["artifacts"] = artifacts
+    item = {
+        "source_name": "source", "target_name": "target", "evidence": [],
+        "direct_observation": True, "confidence": 0.8,
+    }
+    hub["symbol_relationships"]["imports"] = {"count": 101, "items": [item] * 101}
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert ("Complete relationship data is not available in this report." in section) == (not artifacts)
+    assert 'href="repository_knowledge.json"' not in section
+    assert ('href="knowledge_hub.json" download' in section) == bool(artifacts)
 
 
 def test_relationship_disclosures_toggle_independently():
@@ -331,7 +498,7 @@ def test_relationship_disclosures_toggle_independently():
     harness = """
 const vm = require("node:vm");
 const script = require("node:fs").readFileSync(0, "utf8");
-const lists = [7, 6].map(count => Array.from({length: count}, () => ({hidden: false})));
+const lists = [7, 6, 100].map(count => Array.from({length: count}, () => ({hidden: false})));
 const buttons = lists.map((entries, index) => ({
   hidden: true, attrs: {"aria-controls": "list-" + index, "aria-expanded": "false"},
   getAttribute(name) { return this.attrs[name]; },
@@ -350,7 +517,12 @@ vm.runInNewContext(script, {document, location: {hash: ""}, window: {addEventLis
 function check(condition) { if (!condition) throw new Error("disclosure state mismatch"); }
 check(lists[0].filter(entry => entry.hidden).length === 2);
 check(lists[1].filter(entry => entry.hidden).length === 1);
+check(lists[2].filter(entry => entry.hidden).length === 95);
 check(!buttons[0].hidden);
+buttons[2].click();
+check(lists[2].every(entry => !entry.hidden));
+buttons[2].click();
+check(lists[2].filter(entry => entry.hidden).length === 95);
 buttons[0].click();
 check(lists[0].every(entry => !entry.hidden));
 check(lists[1][5].hidden);
@@ -410,6 +582,16 @@ def test_findings_render_in_order_and_escape_evidence():
         "evidence_sources": [{"type": "module", "name": "<scan.py>"}],
         "related_capabilities": ["<Capability>"], "related_workflows": ["Workflow"],
     }]
+    hub["architecture"]["architectural_capabilities"] = [{
+        "name": "Capability", "description": "Description", "confidence": 0.8,
+    }]
+    hub["architecture"]["domain_workflows"] = [{
+        "name": "Workflow", "description": "Description", "confidence": 0.8,
+    }]
+    hub["architecture"]["architectural_flows"] = [{
+        "title": "Flow", "purpose": "Description", "activities": [],
+        "family_size": 1, "representative_path": [],
+    }]
     html = render_knowledge_hub_html(hub)
     assert "&lt;Finding&gt;" in html and "&lt;scan.py&gt;" in html
     assert "&lt;Capability&gt;" in html and "75%" in html
@@ -441,6 +623,9 @@ def test_architecture_confidence_badges_show_values_and_thresholds():
 
 def test_workflows_combine_findings_without_repeating_matching_descriptions():
     hub = _framework_hub({})
+    hub["onboarding_experience"]["core_concepts"] = [{
+        "name": "Concept", "explanation": "Useful concept.", "importance": "",
+    }]
     hub["architecture"]["domain_workflows"] = [
         {"name": "<Main Workflow>", "description": "Explains <work>.", "confidence": 0.8,
          "stages": [{"title": "<First stage>", "description": "Inspect <inputs>."}],
@@ -469,7 +654,86 @@ def test_workflows_combine_findings_without_repeating_matching_descriptions():
     assert "&lt;First stage&gt;" in section and "Inspect &lt;inputs&gt;." in section
     assert "Contributing capabilities:" in section and "&lt;Shared capability&gt;" in section
     assert '<a href="#arch-workflows">Explore workflow evidence in Architecture &amp; Evidence</a>' in section
-    assert 'hash === "important-findings" ? "workflows"' in html
+    assert 'hash === "important-findings" ? (document.getElementById("workflow-findings")' in html
+
+
+def test_business_domain_starting_points_use_evidence_and_hide_empty_guidance():
+    hub = _framework_hub({})
+    base = {"description": "Description", "rationale": "Reason", "business_impact": "High",
+            "starting_module": None, "learning_order": []}
+    hub["business_domains"] = [
+        {**base, "name": "Payments", "source_locations": ["shop/payment/<models>.py", "shop/payment/service.py"]},
+        {**base, "name": "Loyalty", "source_locations": []},
+        {**base, "name": "Catalog", "starting_module": "Catalog", "learning_order": ["Catalog", "Products"]},
+    ]
+    section = _section(render_knowledge_hub_html(hub), "business")
+    payments = section.split("<h3>Payments</h3>", 1)[1].split("</article>", 1)[0]
+    loyalty = section.split("<h3>Loyalty</h3>", 1)[1].split("</article>", 1)[0]
+    catalog = section.split("<h3>Catalog</h3>", 1)[1].split("</article>", 1)[0]
+    assert "shop/payment/&lt;models&gt;.py" in payments and "matched by path name" in payments
+    assert "shop/payment/service.py" in payments and "Learning order:" not in payments
+    assert "Start with:" not in loyalty and "Learning order:" not in loyalty
+    assert "<strong>Start with:</strong> Catalog" in catalog
+    assert "<strong>Learning order:</strong> Catalog, Products" in catalog
+
+
+def test_business_workflow_modules_are_shown_only_when_inferred_in_both_views():
+    hub = _framework_hub({})
+    hub["workflows"] = [
+        {"name": "Without modules", "purpose": "Explore.", "domains": ["Orders"], "modules": []},
+        {"name": "With modules", "purpose": "Explore.", "domains": ["Payments"], "modules": ["<Payments>"]},
+    ]
+    html = render_knowledge_hub_html(hub)
+    for section_id in ("overview", "business"):
+        section = _section(html, section_id)
+        without_modules = section.split("<h3>Without modules</h3>", 1)[1].split("</article>", 1)[0]
+        with_modules = section.split("<h3>With modules</h3>", 1)[1].split("</article>", 1)[0]
+        assert "<strong>Modules:</strong>" not in without_modules
+        assert "<strong>Associated domains:</strong> Orders" in without_modules
+        assert "<strong>Modules:</strong> &lt;Payments&gt;" in with_modules
+
+
+@pytest.mark.parametrize(
+    "business_workflow,architectural_workflow,technical",
+    [(True, False, False), (True, True, False), (False, False, False),
+     (True, False, True), (False, False, True)],
+)
+def test_business_workflow_leads_are_linked_only_when_the_business_view_exists(
+    business_workflow, architectural_workflow, technical,
+):
+    hub = _framework_hub({})
+    hub["repository_archetype"] = {
+        "archetype": "library" if technical else "business_application",
+        "confidence": 0.8, "evidence": [],
+    }
+    hub["workflows"] = (
+        [{"name": "<Business lead>", "purpose": "Explore.", "domains": [], "modules": []}]
+        if business_workflow else []
+    )
+    hub["onboarding_experience"]["core_concepts"] = []
+    hub["onboarding_experience"]["important_findings"] = []
+    hub["architecture"]["architectural_capabilities"] = []
+    hub["architecture"]["entry_points"] = []
+    hub["architecture"]["architectural_flows"] = []
+    hub["architecture"]["domain_workflows"] = (
+        [{"name": "Evidence workflow", "description": "Evidence.", "confidence": 0.8}]
+        if architectural_workflow else []
+    )
+
+    html = render_knowledge_hub_html(hub)
+    section = _section(html, "capabilities-workflows")
+    linked = business_workflow and not technical
+    assert ('href="#business-workflows"' in section) == linked
+    assert ('id="business-workflows"' in html) == linked
+    assert ('href="#arch-workflows"' in section) == architectural_workflow
+    assert ("No capability or workflow evidence was inferred." in section) == (
+        not linked and not architectural_workflow
+    )
+    if linked:
+        assert "heuristic associations" in section
+        assert "not verified execution sequences" in section
+        assert "&lt;Business lead&gt;" not in section
+        assert "&lt;Business lead&gt;" in _section(html, "business")
 
 
 def test_workflows_retains_findings_when_no_workflows_are_available():
@@ -479,8 +743,48 @@ def test_workflows_retains_findings_when_no_workflows_are_available():
     ]
     html = render_knowledge_hub_html(hub)
     section = _section(html, "capabilities-workflows")
-    assert "No workflows were inferred." in section
+    assert "No workflows were inferred." not in section
+    assert '<h3>Workflows</h3>' not in section
+    assert 'href="#workflows"' not in section
+    assert 'id="workflow-findings"' in section
     assert "Finding only" in section and "Useful observation." in section
+    assert 'href="#arch-workflows"' not in section
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_learning_path_hides_empty_ignore_for_now(missing):
+    hub = _framework_hub({})
+    if missing:
+        hub["onboarding_experience"].pop("ignore_for_now", None)
+    else:
+        hub["onboarding_experience"]["ignore_for_now"] = []
+
+    section = _section(render_knowledge_hub_html(hub), "learning-path")
+    assert "Ignore For Now" not in section
+    assert "No specific areas identified to defer." not in section
+
+
+def test_observed_route_declarations_escape_content_and_handle_partial_routes():
+    hub = _framework_hub({})
+    hub["architecture"]["entry_points"] = [
+        {"type": "FastAPI Route", "route": "/<users>", "http_methods": ["GET"],
+         "symbol": "main.<list>", "file": "main.py"},
+        {"type": "Flask Route", "symbol": "main.partial", "file": "main.py"},
+        {"type": "CLI Command", "symbol": "main.cli", "file": "main.py"},
+    ]
+    hub["architecture"]["architectural_flows"] = [{
+        "title": "Flow", "purpose": "Trace.", "activities": [], "family_size": 1,
+        "representative_path": ["main.<handler>", "app.User"],
+    }]
+    section = _section(render_knowledge_hub_html(hub), "capabilities-workflows")
+    assert "GET /&lt;users&gt;" in section and "main.&lt;list&gt;" in section
+    assert "Method not inferred Path not inferred" in section
+    assert "main.cli" not in section
+    assert 'id="core-concepts"' not in section and 'href="#core-concepts"' not in section
+    assert 'id="workflows"' not in section and 'href="#workflows"' not in section
+    assert 'href="#arch-entry-points"' in section
+    assert 'href="#arch-architectural-flows"' in section
+    assert '<li><code>main.&lt;handler&gt;</code></li><li><code>app.User</code></li>' in section
 
 
 def test_combined_view_keeps_distinct_capabilities_and_shared_workflows():
@@ -539,13 +843,43 @@ def test_core_concepts_shows_capabilities_when_no_concepts_are_inferred():
     }]
     html = render_knowledge_hub_html(hub)
     section = _section(html, "capabilities-workflows")
-    assert "No core concepts were inferred." in section
+    assert "No core concepts were inferred." not in section
     assert "Capability only" in section and "Still available." in section
+    assert 'id="core-concepts"' in section and 'href="#core-concepts"' in section
+
+
+@pytest.mark.parametrize("has_capability,has_workflow", [(False, False), (False, True), (True, False)])
+def test_empty_capability_and_workflow_sections_and_jump_links_are_hidden(has_capability, has_workflow):
+    hub = _framework_hub({})
+    hub["onboarding_experience"]["core_concepts"] = (
+        [{"name": "Concept", "explanation": "Evidence.", "importance": ""}]
+        if has_capability else []
+    )
+    hub["architecture"]["architectural_capabilities"] = []
+    hub["architecture"]["domain_workflows"] = (
+        [{"name": "Workflow", "description": "Evidence.", "confidence": 0.8}]
+        if has_workflow else []
+    )
+    hub["onboarding_experience"]["important_findings"] = []
+    hub["architecture"]["entry_points"] = []
+    hub["architecture"]["architectural_flows"] = []
+
+    section = _section(render_knowledge_hub_html(hub), "capabilities-workflows")
+    assert ('id="core-concepts"' in section) == has_capability
+    assert ('href="#core-concepts"' in section) == has_capability
+    assert ('id="workflows"' in section) == has_workflow
+    assert ('href="#workflows"' in section) == has_workflow
+    assert "No core concepts were inferred." not in section
+    assert "No workflows were inferred." not in section
+    assert ('class="section-jump"' in section) == (has_capability or has_workflow)
+    if not has_capability and not has_workflow:
+        assert "No capability or workflow evidence was inferred." in section
 
 
 def test_human_onboarding_sections_escape_content_without_ranking_metadata():
     hub = _framework_hub({})
     experience = hub["onboarding_experience"]
+    experience["core_concepts"] = [{"name": "Concept", "explanation": "Evidence", "importance": ""}]
     experience["start_here"]["recommendations"] = [{"title": "<Start>", "explanation": "<Reason>"}]
     experience["learning_path"] = [{
         "title": "<Stage>", "objective": "First", "recommended_files": ["<source.py>"],
@@ -603,7 +937,7 @@ def test_learning_path_includes_file_reasons_and_deferred_areas():
     assert "Read the &lt;entry point&gt; &mdash; <code>&lt;main.py&gt;</code>" in learning
     assert "Priority: High" in learning
     assert "<code>unknown.py</code>" in learning
-    assert "No specific files identified." in learning
+    assert "No specific files identified." not in learning
     assert "<h2>Additional Files</h2>" in learning
     assert "Explore more &mdash; <code>extra.py</code>" in learning
     assert learning.count("&lt;main.py&gt;") == 1
@@ -698,6 +1032,26 @@ def test_repository_guide_combines_overviews_without_repeating_purpose(technical
     assert 'hash === "analysis-overview" ? "overview" : hash' in html
 
 
+def test_repository_guide_deduplicates_document_topics_and_escapes_routes():
+    hub = _framework_hub({})
+    hub["repository_archetype"] = {"archetype": "unknown", "confidence": 0, "evidence": []}
+    hub["technical_topics"] = [
+        {"title": "First", "evidence": ["README.md:4", "src/a.py"]},
+        {"title": "Second", "evidence": ["README.md:9", "src/b.py"]},
+        {"title": "Third", "evidence": ["README.md:20"]},
+    ]
+    hub["architecture"]["entry_points"] = [{
+        "type": "FastAPI Route", "route": "/<user>", "http_methods": ["GET"],
+        "symbol": "main.<handler>", "file": "main.py",
+    }]
+    guide = _section(render_knowledge_hub_html(hub), "overview")
+    assert "README.md:4" in guide and "README.md:9" not in guide
+    assert "Third" not in guide and "src/a.py" in guide and "src/b.py" in guide
+    assert "GET /&lt;user&gt;" in guide and "main.&lt;handler&gt;" in guide
+    assert "Static route declarations:</strong> 1 in main.py" in guide
+    assert "Inferred archetype: Unknown" not in guide
+
+
 def test_flow_diagram_explains_components_and_relationship_evidence():
     model = RepositoryModel(repository_name="example")
     architecture = ArchitectureModel(
@@ -724,6 +1078,9 @@ def test_flow_diagram_explains_components_and_relationship_evidence():
 
 def test_architecture_view_explains_how_to_read_and_links_to_sections():
     hub = _framework_hub({})
+    hub["architecture"]["entry_points"] = [{
+        "type": "Script", "symbol": "main", "file": "main.py",
+    }]
 
     html = render_knowledge_hub_html(hub)
     architecture_start = html.index('<section id="architecture">')
@@ -738,12 +1095,159 @@ def test_architecture_view_explains_how_to_read_and_links_to_sections():
     assert 'href="#framework-relationships"' in architecture
 
 
+@pytest.mark.parametrize(("route", "readable"), [
+    (r"^plugins/(?P<plugin_id>[.0-9A-Za-z_\-]+)/", "plugins/{plugin_id}/"),
+    (r"^thumbnail/(?P<id>[\w-]+)/(?P<size>\d+)/(?:(?P<format>[a-zA-Z]+)/)?",
+     "thumbnail/{id}/{size}/[{format}/]"),
+    (r"^\.well-known/jwks.json$", ".well-known/jwks{any character}json"),
+    (r"^\^v1\.0/file.$", "^v1.0/file{any character}"),
+    (r"^search/<script>&$", "search/<script>&"),
+])
+def test_django_regex_entry_points_show_readable_patterns_and_exact_original(route, readable):
+    hub = _framework_hub({})
+    hub["architecture"]["entry_points"] = [{
+        "type": "Django View", "symbol": "app.view", "file": "app/views.py",
+        "route": route, "route_syntax": "regex",
+    }]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert f"<strong>Route pattern:</strong> <code>{escape(readable)}</code>" in section
+    assert "Simplified declaration; matching constraints and parent prefixes are not shown." in section
+    assert "<summary>Original regular expression</summary>" in section
+    assert escape(route) in section
+
+
+@pytest.mark.parametrize("route", [r"^(foo|bar)/$", r"^(?P<name>(foo|bar))/$"])
+def test_complex_and_literal_django_routes_preserve_original_meaning(route):
+    hub = _framework_hub({})
+    hub["architecture"]["entry_points"] = [
+        {"type": "Django View", "symbol": "app.complex", "file": "app/views.py",
+         "route": route, "route_syntax": "regex"},
+        {"type": "Django View", "symbol": "app.literal", "file": "app/views.py",
+         "route": "^literal/$", "route_syntax": "path"},
+    ]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    escaped_route = escape(route)
+    assert f"<strong>Route regular expression:</strong> <code>{escaped_route}</code>" in section
+    assert "<strong>Route:</strong> <code>^literal/$</code>" in section
+    assert "<strong>Route pattern:</strong>" not in section
+
+
+def test_legacy_django_regex_declaration_uses_evidence_without_guessing_aliases():
+    hub = _framework_hub({})
+    hub["architecture"]["entry_points"] = [
+        {"type": "Django View", "symbol": "app.direct", "file": "app/views.py",
+         "route": r"^items/$", "evidence": "re_path(r'^items/$', view)"},
+        {"type": "Django View", "symbol": "app.alias", "file": "app/views.py",
+         "route": r"^items/$", "evidence": "regex_route(r'^items/$', view)"},
+    ]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert "<strong>Route pattern:</strong> <code>items/</code>" in section
+    assert "<strong>Route:</strong> <code>^items/$</code>" in section
+
+
+@pytest.mark.parametrize("has_artifact", [False, True])
+def test_major_components_explains_architecture_map_location(has_artifact):
+    hub = _framework_hub({})
+    hub["artifacts"] = ["architecture_map.json"] if has_artifact else []
+    hub["architecture"]["components"] = [
+        {"id": f"component-{index}", "name": f"Component {index}", "description": "Description", "locations": []}
+        for index in range(13)
+    ]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    assert "Showing 12 of 13 components." in section
+    assert ('<a href="architecture_map.json"><code>architecture_map.json</code></a>' in section) == has_artifact
+    assert ("complete architecture map is not available" in section) != has_artifact
+
+
+@pytest.mark.parametrize(("size", "warning"), [
+    (None, False),
+    (5 * 1024 * 1024, False),
+    (25 * 1024 * 1024 - 1, False),
+    (25 * 1024 * 1024, True),
+])
+def test_major_components_warns_only_for_large_architecture_map(size, warning):
+    hub = _framework_hub({})
+    hub["artifacts"] = ["architecture_map.json"]
+    hub["artifact_sizes"] = {"architecture_map.json": size} if size is not None else {}
+    hub["architecture"]["components"] = [
+        {"id": f"component-{index}", "name": f"Component {index}", "description": "Description", "locations": []}
+        for index in range(13)
+    ]
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    components = section.split('<div class="block" id="arch-components">', 1)[1]
+    assert "Showing 12 of 13 components." in components
+    assert ("Large file (25.0 MiB): opening it in an editor may be slow or fail" in components) == warning
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_architecture_hides_empty_evidence_sections_and_jump_links(missing):
+    hub = _framework_hub({})
+    architecture = hub["architecture"]
+    fields = {
+        "entry_points": [], "architectural_findings": [], "architectural_capabilities": [],
+        "domain_workflows": [], "architectural_flows": [], "critical_components": [],
+        "architectural_hotspots": [{"kind": "architectural_component"}],
+        "resolved_execution_flows": [], "suggested_learning_path": [],
+        "dependency_overview": {
+            "frameworks": [], "data_stores": [], "external_dependencies": [],
+            "component_count": 0, "relationship_count": 0,
+            "resolved_call_count": 0, "total_call_count": 0, "note": "Static evidence.",
+        },
+    }
+    for key, value in fields.items():
+        if missing:
+            architecture.pop(key, None)
+        else:
+            architecture[key] = value
+    html = render_knowledge_hub_html(hub)
+    section = _section(html, "architecture")
+    for anchor in (
+        "arch-entry-points", "arch-findings", "arch-capabilities", "arch-workflows",
+        "arch-architectural-flows", "arch-critical-components", "arch-hotspots",
+        "arch-execution-flows", "arch-dependencies", "arch-learning-path",
+    ):
+        assert f'id="{anchor}"' not in section
+        assert f'href="#{anchor}"' not in section
+
+
+def test_architecture_keeps_populated_evidence_and_jump_links():
+    hub = _framework_hub({})
+    architecture = hub["architecture"]
+    architecture.update({
+        "entry_points": [{"type": "Script", "symbol": "main", "file": "main.py"}],
+        "architectural_findings": [{"title": "Finding", "description": "Evidence", "confidence": 0.8}],
+        "architectural_capabilities": [{"name": "Capability", "description": "Evidence", "confidence": 0.8}],
+        "domain_workflows": [{"name": "Workflow", "description": "Evidence", "confidence": 0.8}],
+        "architectural_flows": [{"title": "Flow", "purpose": "Evidence", "activities": [],
+                                 "family_size": 1, "representative_path": []}],
+        "critical_components": [{"symbol": "component", "reason": "Evidence"}],
+        "architectural_hotspots": [{"kind": "symbol", "symbol": "hotspot", "reason": "Evidence"}],
+        "resolved_execution_flows": [{"name": "Path", "steps": [], "entry_point": {}}],
+        "dependency_overview": {"total_call_count": 1},
+        "suggested_learning_path": [{"title": "Learn", "detail": "Evidence"}],
+    })
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+    for anchor in (
+        "arch-entry-points", "arch-findings", "arch-capabilities", "arch-workflows",
+        "arch-architectural-flows", "arch-critical-components", "arch-hotspots",
+        "arch-execution-flows", "arch-dependencies", "arch-learning-path",
+    ):
+        assert f'id="{anchor}"' in section
+        assert f'href="#{anchor}"' in section
+
+
 def test_architecture_jump_links_select_their_view_and_scroll_to_target():
     node = shutil.which("node")
     if node is None:
         pytest.skip("Node.js is required to exercise the generated navigation script")
 
-    html = render_knowledge_hub_html(_framework_hub({}))
+    hub = _framework_hub({})
+    hub["repository_archetype"] = {
+        "archetype": "business_application", "confidence": 0.8, "evidence": [],
+    }
+    hub["workflows"] = [{"name": "Lead", "purpose": "Explore.", "domains": [], "modules": []}]
+    html = render_knowledge_hub_html(hub)
+    assert 'id="business-workflows"' in _section(html, "business")
     jump_links = _section(html, "architecture").split('<div class="section-jump"', 1)[1].split("</div>", 1)[0]
     anchors = re.findall(r'href="#([^"]+)"', jump_links)
     assert anchors
@@ -754,8 +1258,8 @@ def test_architecture_jump_links_select_their_view_and_scroll_to_target():
     harness = """
 const vm = require("node:vm");
 const { script, anchors } = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
-function run(initialHash) {
-  const sections = ["overview", "architecture", "learning-path", "capabilities-workflows"].map(id => ({
+function run(initialHash, hasFindings = false) {
+  const sections = ["overview", "architecture", "learning-path", "capabilities-workflows", "business"].map(id => ({
     id, hidden: false, closest: () => sections.find(section => section.id === id)
   }));
   const links = sections.map(section => ({
@@ -772,6 +1276,16 @@ function run(initialHash) {
     targets[id] = {
       closest: () => sections[3],
       scrollIntoView: () => { scrolled = id; }
+    };
+  }
+  targets["business-workflows"] = {
+    closest: () => sections[4],
+    scrollIntoView: () => { scrolled = "business-workflows"; }
+  };
+  if (hasFindings) {
+    targets["workflow-findings"] = {
+      closest: () => sections[3],
+      scrollIntoView: () => { scrolled = "workflow-findings"; }
     };
   }
   const handlers = {};
@@ -808,7 +1322,9 @@ check(run("#read-files"), "learning-path", null);
 check(run("#core-concepts"), "capabilities-workflows", "core-concepts");
 check(run("#capabilities"), "capabilities-workflows", "core-concepts");
 check(run("#workflows"), "capabilities-workflows", "workflows");
+check(run("#business-workflows"), "business", "business-workflows");
 check(run("#important-findings"), "capabilities-workflows", "workflows");
+check(run("#important-findings", true), "capabilities-workflows", "workflow-findings");
 check(run("#missing"), "overview", null);
 """
     result = subprocess.run(
@@ -890,6 +1406,9 @@ def test_framework_relationships_are_complete_and_grouped_by_type():
     assert html.count('data-relationship-index=') == 15
     assert "additional relationships omitted" not in html
     assert 'class="relationship-disclosure"' not in html
+    section = _section(html, "framework-relationships")
+    assert "How to explore" in section
+    assert "<strong>Show more</strong>" not in section
 
 
 def test_framework_groups_expand_semantically_and_keep_all_entries_in_html():
@@ -900,12 +1419,29 @@ def test_framework_groups_expand_semantically_and_keep_all_entries_in_html():
     assert 'type="button" class="relationship-disclosure" hidden aria-expanded="false" aria-controls="framework-relationships-0-0">Show 1 more</button>' in html
     assert 'aria-controls="framework-relationships-0-1">Show 7 more</button>' in html
     assert html.count('class="relationship-disclosure"') == 2
+    assert "Use <strong>Show more</strong> to reveal additional examples within a relationship type." in _section(html, "framework-relationships")
     assert html.count('data-relationship-index=') == 18
     assert 'data-relationship-index="5" hidden' not in html
     assert "fetch(" not in html
     assert 'button.setAttribute("aria-expanded", String(!expanded));' in html
     assert 'hiddenEntries.forEach(entry => { entry.hidden = expanded; });' in html
     assert 'button.textContent = expanded' in html
+
+
+def test_framework_relationships_limit_each_type_and_link_complete_data():
+    hub = _framework_hub({"pytest": {"USES_FIXTURE": 101, "PARAMETRIZES_TEST": 2}})
+    hub["artifacts"] = ["repository_knowledge.json"]
+    hub["artifact_sizes"] = {"repository_knowledge.json": 30 * 1024 * 1024}
+    section = _section(render_knowledge_hub_html(hub), "framework-relationships")
+    assert "Fixture uses (101)" in section
+    assert "Parameterized tests (2)" in section
+    assert section.count("data-relationship-index=") == 102
+    assert "Show 95 more" in section
+    assert "This report includes 100 of 101 relationships." in section
+    assert 'href="repository_knowledge.json"' in section
+    assert "Large file (30.0 MiB): opening it in an editor may be slow or fail" in section
+    assert "<code>framework_relationships_by_type.USES_FIXTURE</code>" in section
+    assert len(hub["framework_relationships"]["frameworks"]["pytest"]["items"]) == 103
 
 
 def test_framework_disclosure_ids_are_unique_and_unknown_types_are_readable():
@@ -983,12 +1519,14 @@ def test_framework_relationship_empty_states_are_neutral():
     empty_html = render_knowledge_hub_html(empty)
     assert "No supported framework or registration conventions were detected." in empty_html
     assert 'class="relationship-disclosure"' not in empty_html
+    assert "How to explore" not in _section(empty_html, "framework-relationships")
 
     detected_without_relationships = _framework_hub({"fastapi": {}})
     detected_html = render_knowledge_hub_html(detected_without_relationships)
     assert "FastAPI" in detected_html and "0 relationships" in detected_html
     assert "no supported declarations were found" in detected_html
     assert 'class="relationship-disclosure"' not in detected_html
+    assert "How to explore" not in _section(detected_html, "framework-relationships")
 
 
 @pytest.mark.parametrize(("path", "scope", "label"), [

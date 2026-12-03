@@ -39,15 +39,21 @@ def test_framework_routes_and_resolved_calls_become_execution_flows(tmp_path):
             "    return 'ok'\n"
         ),
         "urls.py": (
-            "from django.urls import path\n"
-            "from views import order_view\n"
-            "urlpatterns = [path('orders/', order_view)]\n"
+            "from django.urls import path, re_path as regex_route\n"
+            "from django.views.decorators.csrf import csrf_exempt\n"
+            "from views import order_view, APIView\n"
+            "urlpatterns = [path('orders/', order_view), regex_route(r'^items/(?P<item_id>\\d+)/$', order_view), "
+            "path('graphql/', csrf_exempt(APIView.as_view()))]\n"
         ),
         "views.py": (
             "def order_view(request):\n"
             "    return render_order()\n"
             "def render_order():\n"
             "    return 'order'\n"
+            "class APIView:\n"
+            "    @classmethod\n"
+            "    def as_view(cls):\n"
+            "        return cls\n"
         ),
     })
     model = scan_repository(tmp_path)
@@ -61,6 +67,10 @@ def test_framework_routes_and_resolved_calls_become_execution_flows(tmp_path):
         "FastAPI Route", "Flask Route", "Django View",
     }
     assert any(item.get("route") == "/orders" for item in route_entries)
+    django_entries = [item for item in route_entries if item["type"] == "Django View"]
+    assert any(item.get("route_syntax") == "path" and item["route"] == "orders/" for item in django_entries)
+    assert any(item.get("route_syntax") == "regex" and "(?P<item_id>" in item["route"] for item in django_entries)
+    assert any(item.get("route") == "graphql/" and item["symbol"] == "views.APIView" for item in django_entries)
     assert any(
         flow["entry_point"]["symbol"].endswith("create_order")
         and [step["symbol"].rsplit(".", 1)[-1] for step in flow["steps"]]

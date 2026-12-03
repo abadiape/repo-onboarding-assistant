@@ -79,10 +79,86 @@ def test_artifact_explorer_uses_registered_descriptions(tmp_path):
     assert hub["artifact_descriptions"] == descriptions
     assert all(descriptions.get(name) for name in hub["artifacts"])
     html = (out / "knowledge_hub.html").read_text()
-    assert "<dd>Repository overview in Markdown.</dd>" in html
-    assert "<dd>High-level diagram of inferred component relationships.</dd>" in html
-    assert "<dd>Description unavailable.</dd>" not in html
+    assert "<td>Repository overview in Markdown.</td>" in html
+    assert "<td>High-level diagram of inferred component relationships.</td>" in html
+    assert "<td>Description unavailable.</td>" not in html
     assert "Business domains, related custom modules" not in html
+    explorer = html.split('<section id="artifacts">', 1)[1].split("</section>", 1)[0]
+    for name in hub["artifacts"]:
+        row = explorer.split(f'>{name}</a></th>', 1)[1].split("</tr>", 1)[0]
+        assert f'title="{(out / name).stat().st_size} bytes"' in row
+
+
+def test_readme_feature_claims_include_source_leads_and_unverified_statements(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "app").mkdir(parents=True)
+    (repo / "tests").mkdir()
+    (repo / "app" / "orders.py").write_text(
+        "class Order:\n    pass\nclass GlobalID:\n    pass\n", encoding="utf-8",
+    )
+    (repo / "tests" / "test_cloud.py").write_text("class CloudNative:\n    pass\n", encoding="utf-8")
+    (repo / "README.md").write_text(
+        "# Shop\n\n## Features\n"
+        "- **Orders**: Manage orders <carefully>.\n"
+        "- **Cloud Native**: Scales without limits.\n"
+        "- **Global by design**: Available worldwide.\n"
+        "```\n- **Fake Feature**: Ignore example.\n```\n"
+        "## Installation\n- **Not a feature**: Set up.\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out"
+    run_onboarding(repo, out)
+    hub = json.loads((out / "knowledge_hub.json").read_text())
+    items = hub["readme_features"]["items"]
+    assert [item["title"] for item in items] == ["Orders", "Cloud Native", "Global by design"]
+    assert all(item["verification"] == "unverified" for item in items)
+    assert items[0]["path"] == "README.md" and items[0]["line"] == 4
+    assert items[0]["source_leads"] == [{"symbol": "app.orders.Order", "path": "app/orders.py", "line": 1}]
+    assert items[1]["source_leads"] == [] and items[2]["source_leads"] == []
+    html = (out / "knowledge_hub.html").read_text()
+    assert "README feature claims" in html
+    assert "README claim: <code>README.md:4</code> · Unverified" in html
+    assert "Manage orders &lt;carefully&gt;." in html
+    assert "app.orders.Order" in html and "app/orders.py:1" in html
+    assert "Unverified claims without source-name matches (2)" in html
+    assert "Scales without limits." in html and "tests.test_cloud.CloudNative" not in html
+    assert "Fake Feature" not in html and "Not a feature" not in html
+
+
+def test_readme_feature_claims_are_optional_and_bounded(tmp_path):
+    from analyzers.readme_features import readme_features
+    from models.models import RepositoryFile, RepositoryModel
+
+    model = RepositoryModel(repository_name="example", root_path=str(tmp_path))
+    assert readme_features(model) == {"items": [], "omitted": 0}
+    (tmp_path / "README.md").write_text(
+        "# Example\n\n## Features\n"
+        + "".join(f"- **Feature {index}**: Unverified.\n" for index in range(35)),
+        encoding="utf-8",
+    )
+    model.files = [RepositoryFile(path="README.md", kind="readme")]
+    features = readme_features(model)
+    assert len(features["items"]) == 30
+    assert features["omitted"] == 5
+    assert all(not item["source_leads"] for item in features["items"])
+
+
+@pytest.mark.parametrize("poor_readme", [False, True])
+def test_missing_or_unmatched_readme_does_not_add_feature_guidance(tmp_path, poor_readme):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "app.py").write_text("def main():\n    return 'ready'\n", encoding="utf-8")
+    if poor_readme:
+        (repo / "README.md").write_text(
+            "# Example\n\n## Features\n- **Miracles**: Unlimited magic.\n", encoding="utf-8",
+        )
+    out = tmp_path / "out"
+    run_onboarding(repo, out)
+    hub = json.loads((out / "knowledge_hub.json").read_text())
+    html = (out / "knowledge_hub.html").read_text()
+    assert 'id="readme-features"' not in html
+    assert bool(hub["readme_features"]["items"]) == poor_readme
+    assert hub["onboarding_experience"]["repository_overview"]
 
 
 def test_optional_qdrant_appears_in_onboarding_without_implying_deployment(tmp_path):
@@ -333,7 +409,8 @@ def test_run_onboarding_end_to_end(tmp_path):
     for expected in expected_artifacts:
         assert (out / expected).is_file(), f"missing {expected}"
     first_week = (out / "first_week_onboarding.md").read_text(encoding="utf-8")
-    assert len(re.findall(r"^## Day \d:", first_week, re.MULTILINE)) == 5
+    step_count = len(re.findall(r"^## Step \d:", first_week, re.MULTILINE))
+    assert 1 <= step_count <= 5
     story = (out / "business_story.md").read_text(encoding="utf-8")
     assert "# Repository Story" in story
     assert "## Learning sequence" in story
@@ -341,7 +418,7 @@ def test_run_onboarding_end_to_end(tmp_path):
     workflows = (out / "critical_workflows.md").read_text(encoding="utf-8")
     assert "# Execution and Integration" in workflows
     first_week_story = (out / "first_week_story.md").read_text(encoding="utf-8")
-    assert len(re.findall(r"^## Day \d:", first_week_story, re.MULTILINE)) == 5
+    assert len(re.findall(r"^## Step \d:", first_week_story, re.MULTILINE)) == step_count
     briefing = (out / "first_day_briefing.md").read_text(encoding="utf-8")
     assert "# First-Day Briefing" in briefing
     assert "## Learning sequence" in briefing
@@ -415,10 +492,10 @@ def test_run_onboarding_end_to_end(tmp_path):
         assert json.loads((out / filename).read_text(encoding="utf-8")) == experience[key]
     assert experience["repository_overview"]["summary"] in (out / "repository_overview.md").read_text(encoding="utf-8")
     assert hub["overview"]["repository_name"] == "sample"
-    assert len(hub["learning_path"]) == 5
+    assert len(hub["learning_path"]) == step_count
     domain_map = json.loads((out / "domain_map.json").read_text(encoding="utf-8"))
     assert hub["business_domains"] == domain_map["business_insights"]["domain_impacts"]
-    assert (out / "knowledge_hub.html").read_text(encoding="utf-8").count('class="card day"') == 5
+    assert (out / "knowledge_hub.html").read_text(encoding="utf-8").count('class="card day"') == step_count
 
 
 def test_fusion_artifacts_are_reproducible_for_a_repository(tmp_path):
@@ -580,7 +657,7 @@ def test_large_framework_repository_aggregates_and_supports_module_drilldown(tmp
     manifest = json.loads((out / "manifest.json").read_text(encoding="utf-8"))
     assert any(item["name"] == "module_graph.mmd" for item in manifest["artifacts"])
     html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
-    assert "<dd>Optional diagram focused on the selected module or area.</dd>" in html
+    assert "<td>Optional diagram focused on the selected module or area.</td>" in html
     with pytest.raises(ValueError, match="Unknown module"):
         run_onboarding(repo, tmp_path / "invalid", module_graph="vendor/noisy/package")
 

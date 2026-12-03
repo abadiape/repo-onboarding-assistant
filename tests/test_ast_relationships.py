@@ -132,8 +132,10 @@ def test_artifact_architecture_and_hub_use_relationship_evidence(tmp_path):
     out = tmp_path / "output"
     run_onboarding(repo, out)
     knowledge = (out / "repository_knowledge.json").read_bytes()
-    assert knowledge == (out / "repository_symbols.json").read_bytes()
     artifact = json.loads(knowledge)
+    symbol_file = out / "repository_symbols.json"
+    assert json.loads(symbol_file.read_text()) == {"symbols": artifact["symbols"]}
+    assert symbol_file.stat().st_size < len(knowledge)
     assert all(key in artifact for key in ("symbols", "relationships", "imports", "inheritance", "implementations", "decorators", "registrations", "tests", "exports"))
     assert artifact["inheritance"] and artifact["exports"] and artifact["tests"]
     assert all(item in artifact["relationships"] for item in artifact["inheritance"])

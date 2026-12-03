@@ -157,8 +157,8 @@ def test_synthetic_resolver_extends_framework_analysis_without_ast_changes(tmp_p
         output = tmp_path / "output"
         run_onboarding(FIXTURE, output)
         knowledge = (output / "repository_knowledge.json").read_bytes()
-        assert knowledge == (output / "repository_symbols.json").read_bytes()
         payload = json.loads(knowledge)
+        assert json.loads((output / "repository_symbols.json").read_text()) == {"symbols": payload["symbols"]}
         serialized = asdict(relation)
         assert serialized in payload["relationships"]
         assert serialized in payload["framework_relationships"]

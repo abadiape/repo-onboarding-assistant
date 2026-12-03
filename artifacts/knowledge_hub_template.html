@@ -30,7 +30,7 @@
   #capabilities-workflows h4 { color:var(--body); }
   p { margin:.35rem 0 .65rem; } ul,ol { margin:.4rem 0; padding-left:1.3rem; }
   a { color:var(--accent); }
-  code,.api-path,.artifact-row dt { font-family:"JetBrains Mono",ui-monospace,monospace; }
+  code,.api-path,.artifact-list tbody th { font-family:"JetBrains Mono",ui-monospace,monospace; }
   code { background:var(--code-bg); color:var(--code-ink); border-radius:.35rem; padding:.15rem .4rem; font-size:.85em; }
   .card code { background:#eff6ff; color:#0c4a6e; border:1px solid #bae6fd; }
   .notice,.empty { color:var(--muted); } .notice { font-size:.9rem; margin:.2rem 0 .8rem; }
@@ -40,6 +40,15 @@
   #arch-findings .card { border-top-color:#0e7490; }
   #arch-capabilities .card { border-top-color:#6366f1; }
   #arch-entry-points .card { border-top-color:#059669; }
+  #arch-layers .grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); align-items:start; }
+  .layer-components li { margin:.55rem 0; }
+  .layer-more { margin:.7rem 0; }
+  #arch-architectural-flows .grid, #arch-symbol-relationships .grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); align-items:start; }
+  .representative-path li { margin:.55rem 0; }
+  .symbol-relationship-group > summary::marker { color:var(--accent); }
+  .symbol-relationship-group > summary h3 { display:inline; margin:0; color:var(--ink); font-size:1.05rem; }
+  .symbol-relationship { margin:.7rem 0; padding-bottom:.4rem; border-bottom:1px solid var(--line); }
+  .symbol-relationship p { margin:.35rem 0; }
   .badge { display:inline-block; font-size:.75rem; font-weight:700; letter-spacing:.04em; padding:.2rem .6rem; border:1px solid #fcd34d; border-radius:999px; background:#fef3c7; color:#92400e; }
   .badge-high { background:#ecfdf5; border-color:#6ee7b7; color:#065f46; }
   #overview { line-height:1.35; } #overview .card { padding:.7rem; }
@@ -75,11 +84,12 @@
   button:hover, button:focus-visible, a:focus-visible { outline:2px solid #237ba3; outline-offset:2px; }
   .relationship-disclosure { margin:.1rem 0 .5rem; }
   .execution-path { margin:.4rem 0; }
-  .artifact-list { margin:0; }
-  .artifact-row { display:grid; grid-template-columns:minmax(0,20rem) minmax(0,1fr); gap:.25rem 1rem; padding:.55rem 0; }
-  .artifact-row + .artifact-row { border-top:1px solid var(--line); }
-  .artifact-row dt { font-weight:650; }
-  .artifact-row dd { margin:0; }
+  .artifact-table-container { overflow-x:auto; }
+  .artifact-list { width:100%; min-width:36rem; border-collapse:collapse; text-align:left; }
+  .artifact-list th, .artifact-list td { padding:.55rem .65rem; border-bottom:1px solid var(--line); vertical-align:top; }
+  .artifact-list tbody th { font-weight:650; }
+  .artifact-list th:last-child, .artifact-list td:last-child { width:10rem; }
+  .artifact-large { display:block; color:var(--amber); font-size:.85rem; }
   .diagram-controls { display:flex; flex-wrap:wrap; gap:.4rem; }
   .diagram-status { font-size:.85rem; color:var(--muted); }
   .diagram-viewport { background:#f8fbfd; border:1px solid var(--line); border-radius:.4rem; height:400px; overflow:auto; cursor:grab; touch-action:pan-x pan-y; }
@@ -87,7 +97,7 @@
   .diagram-card:fullscreen { overflow:auto; background:white; padding:1.5rem; }
   .diagram-card:fullscreen .diagram-viewport { height:calc(100vh - 180px); }
   @media(max-width:850px) { .overview-grid { grid-template-columns:repeat(2,minmax(0,1fr)); } nav { flex-wrap:nowrap; overflow-x:auto; } nav a { flex:none; white-space:nowrap; } }
-  @media(max-width:500px) { .overview-grid { grid-template-columns:1fr; } .day { grid-template-columns:1fr; gap:.3rem; } .artifact-row { grid-template-columns:1fr; } }
+  @media(max-width:500px) { .overview-grid { grid-template-columns:1fr; } .day { grid-template-columns:1fr; gap:.3rem; } }
 </style>
 </head>
 <body>
@@ -127,19 +137,19 @@
   $api_section
   <section id="week">
     <h2>Your First Week</h2>
-    <p class="notice">Build understanding one step at a time. Treat these days as a suggested sequence, and check assumptions with your team as you go.</p>
+    <p class="notice">$week_notice</p>
     <div class="stack week-plan">$week</div>
     <p class="notice">For specific files to read and what you should learn from them, see the <a href="#learning-path">Learning Path</a>.</p>
   </section>
   $visual_section
-  <section id="artifacts"><h2>Artifact Explorer</h2><p>Open the individual generated artifacts for additional detail.</p><div class="card">$artifacts</div></section>
+  <section id="artifacts"><h2>Artifact Explorer</h2><p>Open the individual generated artifacts for additional detail. Sizes reflect files when the report was generated; large files may be slow or difficult to open.</p><div class="card">$artifacts</div></section>
 </main>
 <script>
   const sections = [...document.querySelectorAll("main > section")];
   const navLinks = [...document.querySelectorAll("nav a")];
   function showView() {
     const hash = location.hash.slice(1);
-    const requested = hash === "analysis-overview" ? "overview" : hash === "read-files" ? "learning-path" : hash === "start-here" ? "learning-path" : hash === "important-findings" ? "workflows" : hash === "capabilities" ? "core-concepts" : hash;
+    const requested = hash === "analysis-overview" ? "overview" : hash === "read-files" ? "learning-path" : hash === "start-here" ? "learning-path" : hash === "important-findings" ? (document.getElementById("workflow-findings") ? "workflow-findings" : "workflows") : hash === "capabilities" ? "core-concepts" : hash;
     if (hash === "analysis-overview") document.querySelector("#overview > details").open = true;
     const target = document.getElementById(requested);
     const owner = target && target.closest("main > section");

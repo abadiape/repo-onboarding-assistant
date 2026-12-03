@@ -91,9 +91,11 @@ def test_framework_resolvers_preserve_static_evidence_and_uncertainty():
 
     django_routes = _framework_relations(model, "django", "HANDLES_ROUTE")
     assert any(item.source_id == by_name["views.index"].id
-               and item.framework_metadata["route_name"] == "home" for item in django_routes)
+               and item.framework_metadata["route_name"] == "home"
+               and item.framework_metadata["route_syntax"] == "path" for item in django_routes)
     assert any(item.source_id == by_name["views.ItemView"].id
-               and item.framework_metadata["route"] == "^items/$" for item in django_routes)
+               and item.framework_metadata["route"] == "^items/$"
+               and item.framework_metadata["route_syntax"] == "regex" for item in django_routes)
     assert any(item.relationship_type == "INCLUDES_ROUTER"
                and item.target_id == by_name["api_urls"].id for item in _framework_relations(model, "django"))
     assert all(item.framework_metadata["declaration_kind"] == "url_pattern"
@@ -155,6 +157,54 @@ def test_framework_resolvers_preserve_static_evidence_and_uncertainty():
     assert [item.to_dict() if hasattr(item, "to_dict") else item.__dict__ for item in model.relationships] == [
         item.to_dict() if hasattr(item, "to_dict") else item.__dict__ for item in repeated.relationships
     ]
+
+
+def test_django_resolves_known_wrapped_views_without_guessing_other_wrappers(tmp_path):
+    (tmp_path / "views.py").write_text(
+        "class GraphQLView:\n    @classmethod\n    def as_view(cls, **kwargs):\n        return cls\n"
+        "def endpoint(request):\n    return None\n", encoding="utf-8",
+    )
+    (tmp_path / "urls.py").write_text(
+        "from django.urls import path\n"
+        "from django.views.decorators.csrf import csrf_exempt as exempt\n"
+        "from views import GraphQLView, endpoint\n"
+        "urlpatterns = [\n"
+        "    path('graphql/', exempt(GraphQLView.as_view(schema=object()))),\n"
+        "    path('endpoint/', exempt(endpoint)),\n"
+        "    path('unknown/', custom_wrapper(endpoint)),\n"
+        "    path('dynamic/', exempt(endpoint, other)),\n"
+        "]\n", encoding="utf-8",
+    )
+    (tmp_path / "shadowed.py").write_text(
+        "from django.urls import path\n"
+        "from django.views.decorators.csrf import csrf_exempt as exempt\n"
+        "from views import endpoint\n"
+        "exempt = other\n"
+        "urlpatterns = [path('shadowed/', exempt(endpoint))]\n", encoding="utf-8",
+    )
+    (tmp_path / "ambiguous.py").write_text(
+        "from django.urls import path\n"
+        "from django.views.decorators.csrf import csrf_exempt\n"
+        "from views import GraphQLView\n"
+        "from elsewhere import GraphQLView\n"
+        "urlpatterns = [path('ambiguous/', csrf_exempt(GraphQLView.as_view()))]\n",
+        encoding="utf-8",
+    )
+    model = scan_repository(tmp_path)
+    routes = {
+        item.framework_metadata["route"]: item
+        for item in _framework_relations(model, "django", "HANDLES_ROUTE")
+    }
+    by_name = {item.qualified_name: item.id for item in model.symbols}
+    assert routes["graphql/"].source_id == by_name["views.GraphQLView"]
+    assert routes["endpoint/"].source_id == by_name["views.endpoint"]
+    assert routes["graphql/"].framework_metadata["resolution_status"] == "resolved"
+    assert routes["graphql/"].framework_metadata["view_wrapper"] == "django.views.decorators.csrf.csrf_exempt"
+    assert "exempt(GraphQLView.as_view" in routes["graphql/"].evidence[0].extract
+    for path in ("unknown/", "dynamic/", "shadowed/"):
+        assert routes[path].source_id.startswith("unresolved:python:")
+        assert routes[path].framework_metadata["resolution_status"] != "resolved"
+    assert routes["ambiguous/"].framework_metadata["resolution_status"] == "ambiguous"
 
 
 def test_django_route_declaration_status_is_independent_of_target_resolution(tmp_path):
@@ -341,8 +391,8 @@ def test_framework_payload_ui_and_architecture_remain_bounded(tmp_path):
     output = tmp_path / "output"
     run_onboarding(FIXTURE, output)
     knowledge = (output / "repository_knowledge.json").read_bytes()
-    assert knowledge == (output / "repository_symbols.json").read_bytes()
     artifact = json.loads(knowledge)
+    assert json.loads((output / "repository_symbols.json").read_text()) == {"symbols": artifact["symbols"]}
     assert artifact["framework_resolution"]["detected_frameworks"]
     assert artifact["framework_relationships"]
     assert artifact["framework_relationships_by_type"]["HANDLES_ROUTE"]

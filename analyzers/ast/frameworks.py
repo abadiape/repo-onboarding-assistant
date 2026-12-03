@@ -675,7 +675,19 @@ class DjangoResolver:
                     route = _route_id(context, route_call)
                     pattern = _literal_string(route_call.args[0])
                     target_node = route_call.args[1]
-                    target = self._view_target(context, target_node, context.scope.get(route_call, context.module_id))
+                    scope = context.scope.get(route_call, context.module_id)
+                    wrapper = None
+                    if (
+                        isinstance(target_node, ast.Call)
+                        and len(target_node.args) == 1
+                        and not isinstance(target_node.args[0], ast.Starred)
+                        and not target_node.keywords
+                        and context.resolve(target_node.func, scope)
+                        == "unresolved:python:django.views.decorators.csrf.csrf_exempt"
+                    ):
+                        wrapper = "django.views.decorators.csrf.csrf_exempt"
+                        target_node = target_node.args[0]
+                    target = self._view_target(context, target_node, scope)
                     name_node = next((kw.value for kw in route_call.keywords if kw.arg == "name"), None)
                     route_name = _literal_string(name_node)
                     include_call = isinstance(target_node, ast.Call) and _qualified(context, target_node.func).endswith(".include")
@@ -684,13 +696,16 @@ class DjangoResolver:
                         if include_call else (target, route, "HANDLES_ROUTE")
                     )
                     target_status = self._view_status(
-                        context, target_node, context.scope.get(route_call, context.module_id), target,
+                        context, target_node, scope, target,
                     )
                     metadata = {
                         "declaration_kind": "url_pattern", "route": pattern,
+                        "route_syntax": "regex" if function == "django.urls.re_path" else "path",
                         "route_name": route_name, "urlconf": context.path,
                         "resolution_status": target_status,
                     }
+                    if wrapper:
+                        metadata["view_wrapper"] = wrapper
                     result.append(_framework_relationship(
                         context.module_id, route, "DECLARES_ROUTE", 1.0, context, route_call,
                         self.framework, self.resolver_id, True,
