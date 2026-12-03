@@ -281,7 +281,9 @@ Architectural insights also produce `entry_points.json`,
 human-readable `call_flow_report.md`. Entry points combine supported framework
 route relationships, Python script/CLI/job declarations, repository entry-file
 conventions, and public exports for libraries; test, example, vendor, and
-generated paths are excluded from these production-oriented findings. Hotspots
+generated paths are excluded from these production-oriented findings. Internally,
+route entry points are adapted from `HANDLES_ROUTE` relationships into shared
+route facts; existing entry-point artifact fields remain unchanged. Hotspots
 use resolved call-graph fan-in/fan-out, bounded dependency reachability, and
 architecture significance as centrality approximations. Execution flows are
 bounded paths through resolved local Python calls, starting at detected

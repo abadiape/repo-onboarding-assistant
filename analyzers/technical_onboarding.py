@@ -11,6 +11,7 @@ from analyzers.constants import (
     TECHNICAL_EVIDENCE_BYTES,
 )
 from analyzers.repository_relevance import classify_path, relevant_model
+from analyzers.route_facts import iter_route_facts
 from analyzers.safe_io import safe_join, safe_read_bytes
 from models.models import RepositoryModel
 from models.repository_archetype import RepositoryArchetype as A
@@ -181,9 +182,8 @@ def technical_plan(
         }
         symbols = {symbol.id: symbol for symbol in model.symbols if symbol.path in source_paths}
         routes = [
-            relation for relation in model.relationships
-            if relation.relationship_type == "HANDLES_ROUTE" and relation.direct_observation
-            and relation.source_id in symbols
+            (fact, handler) for fact, _, handler in iter_route_facts(model.relationships, symbols)
+            if fact.direct_observation
         ]
         if routes:
             readme = next((path for path in relevant.onboarding_docs
@@ -193,21 +193,17 @@ def technical_plan(
                              "detail": f"Read `{readme}` to understand the intended users and use cases."})
                 seen_paths.add(readme)
             called = {edge.caller_id for edge in model.call_edges if edge.callee_id in symbols}
-            route = sorted(routes, key=lambda item: (
-                item.source_id not in called, symbols[item.source_id].path,
-                symbols[item.source_id].start_line, item.source_id,
+            route, handler = sorted(routes, key=lambda item: (
+                item[1].id not in called, item[1].path,
+                item[1].start_line, item[1].id,
             ))[0]
-            handler = symbols[route.source_id]
-            metadata = route.framework_metadata
-            methods = metadata.get("http_methods")
-            method_text = ", ".join(str(item) for item in methods) if isinstance(methods, list) else ""
-            route_path = metadata.get("route")
-            declaration = " ".join(part for part in (method_text, str(route_path) if route_path else "") if part)
+            method_text = ", ".join(route.http_methods)
+            declaration = " ".join(part for part in (method_text, route.route_path or "") if part)
             plan.append({
                 "title": "Trace a route handler",
                 "detail": (
                     (f"Start with the declared route `{declaration}`. " if declaration else "")
-                    + f"Read `{handler.qualified_name}` in `{handler.path}` and follow its request handling."
+                    + f"Read `{route.handler_name}` in `{route.source_file}` and follow its request handling."
                 ),
             })
             seen_paths.add(handler.path)

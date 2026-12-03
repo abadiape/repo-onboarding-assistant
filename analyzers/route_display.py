@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from analyzers.route_facts import is_django_route_entry
+
 
 _DJANGO_NAMED_GROUP = re.compile(r"\(\?P<([A-Za-z_]\w*)>(?:\\.|[^()])+\)")
 _DJANGO_OPTIONAL_SEGMENT = re.compile(r"\(\?:" + _DJANGO_NAMED_GROUP.pattern + r"/\)\?")
@@ -11,7 +13,7 @@ _DJANGO_OPTIONAL_SEGMENT = re.compile(r"\(\?:" + _DJANGO_NAMED_GROUP.pattern + r
 
 def is_django_regex_route(item: dict[str, Any]) -> bool:
     syntax = item.get("route_syntax")
-    return item.get("type") == "Django View" and (
+    return is_django_route_entry(item) and (
         syntax == "regex"
         or (syntax is None and bool(re.search(r"\bre_path\s*\(", item.get("evidence", ""))))
     )

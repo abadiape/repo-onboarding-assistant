@@ -281,3 +281,46 @@ def test_small_api_plan_uses_routes_and_local_imports_without_five_day_padding(t
     for name in ("first_week_onboarding.md", "first_week_story.md"):
         markdown = (out / name).read_text(encoding="utf-8")
         assert "## Step 3:" in markdown and "## Day " not in markdown
+
+
+@pytest.mark.parametrize(("framework", "files", "route_type", "route", "methods", "handler"), [
+    ("fastapi", {
+        "main.py": "from fastapi import FastAPI\napp = FastAPI()\n"
+                   "@app.post('/items')\ndef handle():\n    return 'ok'\n",
+    }, "FastAPI Route", "/items", ["POST"], "main.handle"),
+    ("flask", {
+        "main.py": "from flask import Flask\napp = Flask(__name__)\n"
+                   "@app.route('/items', methods=['GET', 'POST'])\n"
+                   "def handle():\n    return 'ok'\n",
+    }, "Flask Route", "/items", ["GET", "POST"], "main.handle"),
+    ("django", {
+        "urls.py": "from django.urls import path\nfrom views import handle\n"
+                   "urlpatterns = [path('items/', handle)]\n",
+        "views.py": "def handle(request):\n    return 'ok'\n",
+    }, "Django View", "items/", [], "views.handle"),
+])
+def test_route_facts_reach_onboarding_and_knowledge_hub(
+    tmp_path, framework, files, route_type, route, methods, handler,
+):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Example\n\nA small application.\n", encoding="utf-8")
+    (repo / "requirements.txt").write_text(f"{framework}\n", encoding="utf-8")
+    for path, content in files.items():
+        (repo / path).write_text(content, encoding="utf-8")
+    out = tmp_path / "out"
+    run_onboarding(repo, out)
+
+    hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
+    entry = next(item for item in hub["architecture"]["entry_points"]
+                 if item.get("route") == route and item["symbol"] == handler)
+    assert entry["type"] == route_type
+    assert entry.get("http_methods", []) == methods
+    declaration = " ".join([", ".join(methods), route]).strip()
+    plan = " ".join(item["detail"] for item in hub["learning_path"])
+    assert declaration in plan and handler in plan
+    experience = hub["onboarding_experience"]["learning_path"]
+    objective = next(item["objective"] for item in experience if item["title"] == "Follow an entry point")
+    assert declaration in objective and handler in objective
+    html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert "Detected API routes" in html and declaration in html and handler in html
