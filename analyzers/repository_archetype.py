@@ -64,7 +64,9 @@ def analyze_repository_archetype(model: RepositoryModel) -> ArchetypeResult:
 
     def add(kind: A, weight: float, description: str) -> None:
         scores[kind] = scores.get(kind, 0.0) + weight
-        evidence.setdefault(kind, []).append(description)
+        records = evidence.setdefault(kind, [])
+        if description not in records:
+            records.append(description)
 
     patterns = [
         (A.BUSINESS_APPLICATION, r"\b(?:magento|mage-os|mageos)\b", 0.75),

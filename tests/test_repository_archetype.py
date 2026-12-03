@@ -64,6 +64,15 @@ def test_readme_evidence_preserves_the_sentence_that_actually_matched():
     assert "README summary: A general introduction." not in result.evidence
 
 
+def test_archetype_evidence_deduplicates_same_readme_sentence():
+    sentence = "An ecommerce store for CCN developed in Magento 2."
+    model = RepositoryModel("casacuesta", readme_summary=sentence)
+
+    result = analyze_repository_archetype(model)
+
+    assert result.evidence.count(f"README summary: {sentence}") == 1
+
+
 def test_dependency_framework_description_does_not_classify_the_project(tmp_path):
     (tmp_path / "README.md").write_text(
         "# User API\n\nA small API. FastAPI is a powerful web framework for building APIs.\n",

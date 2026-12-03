@@ -801,7 +801,19 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     focus = _list(overview["business_focus"], "No business focus inferred; confirm priorities with a maintainer.")
     starts = _list(overview["starting_areas"], "Ask a maintainer for the most important workflow.", ordered=True)
     modules = hub["critical_modules"]
-    top_modules = _list([item["name"] for item in modules[:4]], "No custom modules identified.")
+    module_name_counts: dict[str, int] = {}
+    for item in modules:
+        key = item["name"].casefold()
+        module_name_counts[key] = module_name_counts.get(key, 0) + 1
+    top_module_names = []
+    for item in modules[:4]:
+        name = item["name"]
+        if module_name_counts[name.casefold()] > 1:
+            path = item["path"].replace("\\", "/")
+            qualifier = path.split("/app/code/", 1)[-1] if "/app/code/" in path else path
+            name = f"{name} ({qualifier})"
+        top_module_names.append(name)
+    top_modules = _list(top_module_names, "No custom modules identified.")
     domain_cards = "".join(
         '<article class="card">'
         f'<h3>{_e(item["name"])}</h3><p>{_e(item["description"])}</p>'
