@@ -54,6 +54,31 @@ def test_readme_archetype_evidence_includes_complete_matching_sentence(tmp_path)
     assert sentence in (out / "knowledge_hub.html").read_text()
 
 
+def test_markdown_badge_reference_definitions_do_not_leak_into_guide_or_architecture(tmp_path):
+    repo = tmp_path / "nestjs-starter"
+    repo.mkdir()
+    (repo / "README.md").write_text(
+        '<p align="center"><img src="logo.svg" alt="Logo"></p>\n\n'
+        "[circleci-image]: https://img.shields.io/circleci/build/example?token=abc123\n"
+        "[circleci-url]: https://circleci.com/gh/example\n\n"
+        '<p align="center">A progressive <a href="https://nodejs.org">Node.js</a> '
+        "framework for scalable server-side applications.</p>\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "output"
+    run_onboarding(repo, output)
+
+    hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
+    purpose = hub["onboarding_experience"]["repository_overview"]["purpose"]
+    architecture_description = hub["architecture"]["description"]
+
+    assert purpose == "A progressive Node.js framework for scalable server-side applications."
+    assert architecture_description == purpose
+    html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert "Purpose:</strong> A progressive Node.js framework" in html
+    assert "circleci-image" not in html and "circleci-url" not in html
+
+
 def test_readme_evidence_preserves_the_sentence_that_actually_matched():
     model = RepositoryModel(
         "example",

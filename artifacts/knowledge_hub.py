@@ -904,16 +904,23 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         focus_cards = []
         seen_evidence_paths: set[str] = set()
         for item in topics:
+            description = item.get("description", "")
+            inline_evidence = set(re.findall(r"\(([^()\s]+:\d+)\)", description))
             evidence = [
                 value for value in item["evidence"]
-                if re.sub(r":\d+$", "", value) not in seen_evidence_paths
+                if value not in inline_evidence
+                and re.sub(r":\d+$", "", value) not in seen_evidence_paths
             ]
-            if evidence:
+            if evidence or description:
                 focus_cards.append(
                     f'<article class="card"><h3>{_e(item["title"])}</h3>'
-                    f'{_list(evidence, "")}</article>'
+                    + (f'<p>{_e(description)}</p>' if description else "")
+                    + (_list(evidence, "") if evidence else "")
+                    + '</article>'
                 )
-                seen_evidence_paths.update(re.sub(r":\d+$", "", value) for value in evidence)
+            seen_evidence_paths.update(
+                re.sub(r":\d+$", "", value) for value in item["evidence"]
+            )
         entry_points = architecture.get("entry_points", [])
         route_summary = ""
         if route_entries:
@@ -925,7 +932,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
                     f'{item.get("route") or "Path not inferred"} — {item["symbol"]} ({item["file"]})'
                     for item in route_entries[:TOP_K]
                 ], "")
-                + '<p><a href="#core-concepts">Explore all detected routes</a></p></article>'
+                + '<p><a href="#arch-entry-points">Explore all detected routes</a></p></article>'
             )
         elif entry_points:
             route_summary = (

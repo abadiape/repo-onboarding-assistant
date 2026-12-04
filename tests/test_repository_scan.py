@@ -29,6 +29,23 @@ def test_readme_summary_skips_html_header_markup(tmp_path):
     assert inventory.readme_summary == "Commerce that works with your language and stack"
 
 
+def test_readme_summary_skips_markdown_reference_link_definitions(tmp_path):
+    (tmp_path / "README.md").write_text(
+        '<p align="center"><img src="logo.svg" alt="Logo"></p>\n\n'
+        "[circleci-image]: https://img.shields.io/circleci/build/example\n"
+        "[circleci-url]: https://circleci.com/gh/example\n\n"
+        '<p align="center">A progressive <a href="https://nodejs.org">Node.js</a> '
+        "framework for scalable server-side applications.</p>\n",
+        encoding="utf-8",
+    )
+
+    inventory = scan_repository(tmp_path)
+
+    assert inventory.readme_summary == (
+        "A progressive Node.js framework for scalable server-side applications."
+    )
+
+
 def test_openapi_size_limit_reports_skipped_candidate(tmp_path, monkeypatch):
     from analyzers import openapi_inventory
 

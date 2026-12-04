@@ -99,6 +99,8 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
             break
         if stripped.lower().startswith(("<!--", "<picture", "<source", "<img", "<video")):
             continue
+        if re.match(r"^\[[^\]]+\]:\s*\S+", stripped):
+            continue
         plain = re.sub(r"<[^>]+>", "", html.unescape(stripped))
         plain = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", plain)
         plain = re.sub(r"\s+", " ", plain).strip()
@@ -292,9 +294,11 @@ def _extract_documented_setup_commands(
 def _collect_entry_points(root: Path, files_by_name: dict[str, list[Path]]) -> list[str]:
     candidates = [
         "manage.py", "app.py", "main.py", "run.py", "wsgi.py", "asgi.py",
-        "artisan", "index.js", "index.ts",
+        "artisan", "index.js", "index.ts", "main.ts", "server.ts", "app.ts",
+        "bootstrap.ts",
         "src/index.js", "src/index.ts", "src/main.ts", "src/main.py",
-        "src/app.py", "cmd/main.go", "src/main.rs", "Program.cs",
+        "src/server.ts", "src/app.ts", "src/bootstrap.ts", "src/app.py",
+        "cmd/main.go", "src/main.rs", "Program.cs",
     ]
     found: list[str] = []
     for candidate in candidates:

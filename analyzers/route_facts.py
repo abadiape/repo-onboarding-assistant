@@ -11,6 +11,8 @@ _ROUTE_TYPES = {
     "fastapi": "FastAPI Route",
     "flask": "Flask Route",
     "django": "Django View",
+    "express": "Express Route",
+    "nestjs": "NestJS Route",
 }
 _GENERIC_ROUTE_TYPE = "Framework Route"
 _ENTRY_ROUTE_TYPES = frozenset((*_ROUTE_TYPES.values(), _GENERIC_ROUTE_TYPE))
