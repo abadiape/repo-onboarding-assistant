@@ -90,6 +90,65 @@ def test_express_dependency_is_visible_without_inventing_relationships(tmp_path)
     assert "No supported framework or registration conventions were detected." not in html
 
 
+def test_javascript_express_routes_resolve_local_esm_router_mounts(tmp_path):
+    repo = _copy_fixture(tmp_path, "javascript-express")
+    model = scan_repository(repo)
+    facts = extract_route_facts(
+        model.relationships, {item.id: item for item in model.symbols}
+    )
+
+    assert {
+        (fact.route_path, fact.http_methods, fact.source_file)
+        for fact in facts
+    } == {
+        ("/", ("GET",), "src/app.js"),
+        ("/api/v1", ("GET",), "src/api/index.js"),
+        ("/api/v1/emojis", ("GET",), "src/api/emojis.js"),
+    }
+    assert all(
+        fact.handler_name.rsplit(".", 1)[-1].startswith("anonymous_get_")
+        for fact in facts
+    )
+    assert not any(symbol.path == "src/utils.js" for symbol in model.symbols)
+    route_relationships = [
+        item for item in model.relationships
+        if item.relationship_type == "HANDLES_ROUTE"
+        and item.framework_metadata.get("resolver_id") == "javascript-express-static-v1"
+    ]
+    assert len(route_relationships) == 3
+    assert {item.evidence[0].path for item in route_relationships} == {
+        "src/app.js", "src/api/index.js", "src/api/emojis.js",
+    }
+    assert all(
+        item.evidence[0].line > 0
+        and item.evidence[0].detector == "javascript-express-static-v1"
+        for item in route_relationships
+    )
+    bootstraps = [
+        item for item in model.relationships
+        if item.relationship_type == "BOOTSTRAPS_APPLICATION"
+        and item.framework_metadata.get("framework") == "express"
+    ]
+    assert len(bootstraps) == 1
+    bootstrap = bootstraps[0]
+    assert bootstrap.evidence[0].path == "src/index.js"
+    assert bootstrap.target_id in {item.id for item in model.symbols}
+    summary = model.framework_resolution["frameworks"]["express"]
+    assert summary["relationship_count"] > 0
+    assert "javascript-express-static-v1" in summary["resolver_ids"]
+
+    output = tmp_path / "javascript-express-output"
+    run_onboarding(repo, output)
+    hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
+    assert any(
+        item.get("route") == "/api/v1/emojis"
+        for item in hub["architecture"]["entry_points"]
+    )
+    html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert "/api/v1/emojis" in html
+    assert "Application Entry Point" in html
+
+
 def test_nest_modules_controllers_providers_and_routes_reach_onboarding_and_hub(tmp_path):
     repo = _copy_fixture(tmp_path, "typescript-nestjs")
     model = scan_repository(repo)

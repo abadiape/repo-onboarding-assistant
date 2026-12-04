@@ -458,6 +458,40 @@ def test_dependency_signal_does_not_invent_framework_relationships(tmp_path):
     assert "No supported framework or registration conventions were detected." in empty_html
 
 
+def test_php_framework_groups_exclude_test_manifests_and_show_detected_frameworks(tmp_path):
+    (tmp_path / "composer.json").write_text(
+        json.dumps({"require": {"magento/magento-cloud-metapackage": "^2.4"}}),
+        encoding="utf-8",
+    )
+    fixture_manifest = (
+        tmp_path / "dev" / "tests" / "integration" / "_files" / "composer.json"
+    )
+    fixture_manifest.parent.mkdir(parents=True)
+    fixture_manifest.write_text(
+        json.dumps({"require": {"symfony/console": "^6.0"}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "index.php").write_text("<?php\n", encoding="utf-8")
+
+    model = scan_repository(tmp_path)
+
+    assert model.frameworks == ["Magento"]
+    assert model.framework_resolution["detected_frameworks"] == ["magento"]
+    assert model.framework_resolution["frameworks"]["magento"]["relationship_count"] == 0
+    assert "symfony" not in model.framework_resolution["frameworks"]
+
+    output = tmp_path / "output"
+    run_onboarding(tmp_path, output)
+    hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
+    assert hub["framework_relationships"]["frameworks"]["magento"]["relationship_count"] == 0
+    html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert "0 relationships across 1 framework group." in html
+    assert "Magento" in html
+    assert "No supported framework or registration conventions were detected." not in html
+    dashboard = (output / "dashboard.html").read_text(encoding="utf-8")
+    assert "0 relationships across 1 group." in dashboard
+
+
 def test_builtin_detection_signals_include_imports_and_dependencies(tmp_path):
     (tmp_path / "requirements.txt").write_text(
         "django\nfastapi\nflask\npytest\nstatic-registration\n", encoding="utf-8"

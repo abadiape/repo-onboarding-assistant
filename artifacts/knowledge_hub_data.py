@@ -313,6 +313,7 @@ def build_knowledge_hub(
             "dependency_overview": architectural_insights.dependency_overview,
             "suggested_learning_path": architectural_insights.learning_path,
             "observations": observations,
+            "observation_entry_points": architecture.entry_points[:3],
             "optional_integrations": architecture.optional_integrations,
         },
         "learning_path": first_week_onboarding_plan(insights),

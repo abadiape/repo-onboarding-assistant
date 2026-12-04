@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
+from analyzers.repository_relevance import classify_path
 from analyzers.scan_io import read_text_cached
 from models.models import RepositoryModel
 
@@ -255,6 +256,8 @@ class PhpAnalyzer:
         has_symfony = _has_path(model, "bin/console")
         has_magento = False
         for dependency in model.dependencies:
+            if classify_path(dependency.source)[1] != "application":
+                continue
             name = _dependency_name(dependency.name)
             if name == "laravel/framework":
                 dependency.category = "framework"
@@ -308,4 +311,35 @@ def enrich_repository_model(
     """Run applicable analyzers in order and return the enriched model."""
     for analyzer in select_analyzers(model, analyzers):
         analyzer.analyze(model)
+    _include_detected_frameworks(model)
     return model
+
+
+_FRAMEWORK_IDS = {
+    "next.js": "next",
+    "spring boot": "spring-boot",
+    ".net": "dotnet",
+}
+
+
+def _include_detected_frameworks(model: RepositoryModel) -> None:
+    """Keep analyzer-detected framework names visible without inventing relationships."""
+    resolution = model.framework_resolution
+    frameworks = resolution.setdefault("frameworks", {})
+    detected = set(resolution.get("detected_frameworks", []))
+    for name in model.frameworks:
+        key = _FRAMEWORK_IDS.get(name.casefold(), name.casefold())
+        if key not in frameworks:
+            frameworks[key] = {
+                "detected": True,
+                "detection_signals": ["repository analyzer"],
+                "relationship_count": 0,
+                "unresolved_count": 0,
+                "ambiguous_count": 0,
+                "partial_count": 0,
+                "diagnostic_warnings": [],
+                "relationship_types": [],
+                "resolver_ids": [],
+            }
+        detected.add(key)
+    resolution["detected_frameworks"] = sorted(detected)

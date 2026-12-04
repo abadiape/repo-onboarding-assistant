@@ -57,8 +57,11 @@ def collect_api_inventory(
             continue
         source = relative.as_posix()
         try:
-            routes = ET.parse(path).getroot()
-        except (OSError, ET.ParseError) as error:
+            xml_text = path.read_text(encoding="utf-8")
+            if not xml_text.strip():
+                continue
+            routes = ET.fromstring(xml_text)
+        except (OSError, UnicodeError, ET.ParseError) as error:
             warnings.append(f"Could not parse {source}: {error}")
             continue
         module = path.parent.parent

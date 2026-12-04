@@ -93,7 +93,7 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
             if lines:
                 break
             continue
-        if stripped.startswith(("#", "![")):
+        if stripped.startswith(("#", "![", "[![")):
             continue
         if stripped.startswith(("```", "~~~")):
             break
@@ -101,7 +101,9 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
             continue
         if re.match(r"^\[[^\]]+\]:\s*\S+", stripped):
             continue
-        plain = re.sub(r"<[^>]+>", "", html.unescape(stripped))
+        plain = html.unescape(stripped)
+        plain = re.sub(r"`([^`<>\n]+?)\s*<[^<>\n]+>`__?", lambda match: match.group(1).strip(), plain)
+        plain = re.sub(r"<[^>]+>", "", plain)
         plain = re.sub(r"\[([^]]+)\]\([^)]+\)", r"\1", plain)
         plain = re.sub(r"\s+", " ", plain).strip()
         if not plain or plain.startswith(("![", "<")):

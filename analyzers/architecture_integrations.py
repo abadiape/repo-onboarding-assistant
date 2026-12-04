@@ -125,6 +125,14 @@ def external_facts(model: RepositoryModel, files: dict[str, str]) -> tuple[list[
             continue
         fact = f"{name} ({kind})"
         (stores if "database" in kind or kind == "cache" else services).add(fact)
+    if any(framework.casefold() == "magento" for framework in model.frameworks) and not any(
+        "mysql" in store.casefold() or "mariadb" in store.casefold()
+        for store in stores
+    ):
+        stores.add(
+            "MySQL/MariaDB-compatible relational database "
+            "(Magento platform requirement; configured engine unverified)"
+        )
     return sorted(services), sorted(stores)
 
 

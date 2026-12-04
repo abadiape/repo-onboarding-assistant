@@ -1,7 +1,14 @@
 """Display labels shared by artifact renderers."""
 from __future__ import annotations
 
-_FRAMEWORK_LABELS = {"fastapi": "FastAPI", "pytest": "pytest"}
+_FRAMEWORK_LABELS = {
+    "dotnet": ".NET",
+    "fastapi": "FastAPI",
+    "nestjs": "NestJS",
+    "next": "Next.js",
+    "pytest": "pytest",
+    "spring-boot": "Spring Boot",
+}
 
 _RELATIONSHIP_LABELS = {
     "BINDS_IMPLEMENTATION": "Implementation binding",

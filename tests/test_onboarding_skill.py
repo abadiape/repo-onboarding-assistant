@@ -207,6 +207,9 @@ def test_magento_api_inventory_in_generated_hub(tmp_path):
     bad = repo / "app" / "code" / "Example" / "Bad" / "etc"
     bad.mkdir(parents=True)
     (bad / "webapi.xml").write_text("<routes>", encoding="utf-8")
+    empty = repo / "app" / "code" / "Example" / "Empty" / "etc"
+    empty.mkdir(parents=True)
+    (empty / "webapi.xml").write_text(" \n\t", encoding="utf-8")
     vendor = repo / "vendor" / "Example" / "Checkout" / "etc"
     vendor.mkdir(parents=True)
     (vendor / "webapi.xml").write_text(
@@ -228,6 +231,8 @@ def test_magento_api_inventory_in_generated_hub(tmp_path):
     assert post["forced_parameters"] == ["customerId"]
     assert "secret-value" not in json.dumps(hub)
     assert len(inventory["warnings"]) == 1
+    assert "Example/Bad/etc/webapi.xml" in inventory["warnings"][0]
+    assert not any("Example/Empty/etc/webapi.xml" in warning for warning in inventory["warnings"])
     html = (out / "knowledge_hub.html").read_text()
     assert 'href="#apis"' in html
     assert 'id="api-search"' in html
@@ -246,6 +251,27 @@ def test_magento_api_inventory_in_generated_hub(tmp_path):
     assert "<strong>Direction:</strong>" not in html
     assert post["direction"] == "incoming"
     assert "secret-value" not in html
+
+
+def test_magento_dependency_overview_reports_platform_database_requirement(tmp_path):
+    (tmp_path / "composer.json").write_text(
+        json.dumps({"require": {"magento/magento-cloud-metapackage": "^2.4"}}),
+        encoding="utf-8",
+    )
+    (tmp_path / "index.php").write_text("<?php\n", encoding="utf-8")
+    output = tmp_path / "output"
+
+    run_onboarding(tmp_path, output)
+
+    hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
+    stores = hub["architecture"]["dependency_overview"]["data_stores"]
+    assert stores == [
+        "MySQL/MariaDB-compatible relational database "
+        "(Magento platform requirement; configured engine unverified)"
+    ]
+    html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
+    assert "Data stores:</strong> MySQL/MariaDB-compatible relational database" in html
+    assert "configured engine unverified" in html
 
 
 def test_openapi_and_swagger_inventory_in_generated_hub(tmp_path):

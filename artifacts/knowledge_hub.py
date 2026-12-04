@@ -310,6 +310,30 @@ def _source_location_list(locations: list[str]) -> str:
             + '</ul>')
 
 
+def _architecture_observations(observations: list[str], entry_points: list[str]) -> str:
+    entry_observation = "Potential entry points: " + ", ".join(entry_points) + "."
+    return "<ul>" + "".join(
+        '<li>Potential entry points:' + _source_location_list(entry_points) + '</li>'
+        if entry_points and observation == entry_observation
+        else f"<li>{_e(observation)}</li>"
+        for observation in observations
+    ) + "</ul>"
+
+
+def _architecture_learning_step(item: dict[str, Any]) -> str:
+    items = item.get("detail_items", [])
+    if len(items) < 2:
+        return _e(item["detail"])
+    suffix = item["detail_suffix"].strip()
+    return (
+        inline_code(item["detail_prefix"].rstrip(":") + ":")
+        + '<ul class="source-location-list">'
+        + "".join(f"<li>{inline_code(value)}</li>" for value in items)
+        + '</ul>'
+        + (inline_code(suffix) if suffix != "." else "")
+    )
+
+
 def _example_locations(locations: list[str]) -> str:
     examples = locations[:2]
     if not examples:
@@ -894,7 +918,8 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     if classification and classification["archetype"] != "unknown":
         name = classification["archetype"].replace("_", " ").title()
         classification_card = (
-            f'<article class="card"><h3>Inferred archetype: {_e(name)}</h3>'
+            '<article class="card"><h3>Inferred archetype:</h3>'
+            f'<p class="archetype-result"><strong>{_e(name)}</strong></p>'
             f'<p>Heuristic confidence: {_e(classification["confidence"])}</p>'
             + (_list(classification["evidence"], "") if classification["evidence"] else "")
             + '</article>'
@@ -1191,7 +1216,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     )
     architecture_learning = (
         '<ol>' + "".join(
-            f'<li><strong>{_e(item["title"])}</strong> — {_e(item["detail"])}</li>'
+            f'<li><strong>{_e(item["title"])}</strong> — {_architecture_learning_step(item)}</li>'
             for item in learning_steps
         ) + '</ol>'
     )
@@ -1361,6 +1386,8 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         group.get("relationship_count", 0)
         for group in framework_view.get("frameworks", {}).values()
     )
+    framework_group_count = len(framework_view.get("frameworks", {}))
+    framework_group_label = "group" if framework_group_count == 1 else "groups"
     framework_guide = (
         '<div class="card framework-guide"><h3>How to explore</h3>'
         '<p>Expand a framework to see relationship types. Open a relationship for its resolution status, declaration details, resolver, and source evidence.'
@@ -1373,7 +1400,7 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         '<p>Browse framework and convention declarations that connect routes, providers, and other local symbols. '
         'These static relationships are useful investigation leads, not proof that a framework is active.</p>'
         f'<p class="notice">{_e(framework_total)} relationships across '
-        f'{_e(len(framework_view.get("frameworks", {})))} framework groups.</p>'
+        f'{_e(framework_group_count)} framework {framework_group_label}.</p>'
         + framework_guide +
         '<details class="card relationship-scope"><summary>Evidence scope and analysis limits</summary>'
         '<p>Evidence scope describes where declarations were found. Test-fixture or example evidence does not mean the analysed product runs that framework. '
@@ -1433,7 +1460,9 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
         architecture_observations=(
             '<div class="block" id="arch-observations"><h2>Repository-specific evidence</h2>'
             '<p class="notice">Path and name matches suggest investigation points, not verified responsibilities.</p>'
-            + _list(architecture.get("observations", []), "") + '</div>'
+            + _architecture_observations(
+                architecture.get("observations", []), architecture.get("observation_entry_points", []),
+            ) + '</div>'
         ) if architecture.get("observations") else "",
         framework_nav=framework_nav, framework_section=framework_section,
         technologies=_e(", ".join(architecture["languages"] + architecture["frameworks"]) or "Not detected"),

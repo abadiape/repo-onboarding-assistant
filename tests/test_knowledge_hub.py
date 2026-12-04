@@ -1208,6 +1208,20 @@ def test_repository_guide_deduplicates_document_topics_and_escapes_routes():
     assert "Inferred archetype: Unknown" not in guide
 
 
+def test_repository_guide_separates_inferred_archetype_label_and_value():
+    hub = _framework_hub({})
+    hub["repository_archetype"] = {
+        "archetype": "business_application", "confidence": 0.8, "evidence": [],
+    }
+
+    guide = _section(render_knowledge_hub_html(hub), "overview")
+
+    assert (
+        '<h3>Inferred archetype:</h3>'
+        '<p class="archetype-result"><strong>Business Application</strong></p>'
+    ) in guide
+
+
 def test_flow_diagram_explains_components_and_relationship_evidence():
     model = RepositoryModel(repository_name="example")
     architecture = ArchitectureModel(
@@ -1390,6 +1404,77 @@ def test_architecture_keeps_populated_evidence_and_jump_links():
     ):
         assert f'id="{anchor}"' in section
         assert f'href="#{anchor}"' in section
+
+
+def test_architecture_observation_entry_points_are_separate_and_escaped():
+    paths = ["manage.py", "path/with,comma.py", "src/<entry>.py", "extra.py"]
+    model = RepositoryModel(repository_name="example")
+    architecture = ArchitectureModel(
+        system_name="example", system_type="application", description="",
+        entry_points=paths,
+    )
+    hub = build_knowledge_hub(
+        model, architecture, DomainDiscovery(), BusinessInsights(),
+        BusinessNarrative(system_name="example", system_purpose="Example"), [],
+    )
+    observations = hub["architecture"]["observations"]
+    assert "Potential entry points: " + ", ".join(paths[:3]) + "." in observations
+    assert hub["architecture"]["observation_entry_points"] == paths[:3]
+    hub["architecture"]["observations"].append("Other <evidence>.")
+
+    html = render_knowledge_hub_html(hub)
+    section = _section(html, "architecture")
+    evidence = section.split('<div class="block" id="arch-observations">', 1)[1].split("</div>", 1)[0]
+
+    assert (
+        '<li>Potential entry points:<ul class="source-location-list">'
+        '<li><code>manage.py</code></li>'
+        '<li><code>path/with,comma.py</code></li>'
+        '<li><code>src/&lt;entry&gt;.py</code></li></ul></li>'
+    ) in evidence
+    assert "<li>Other &lt;evidence&gt;.</li>" in evidence
+    assert "extra.py" not in evidence
+    assert ".source-location-list li:nth-child(even)" in html
+    assert ".source-location-list li:nth-child(odd)" in html
+
+
+def test_architecture_observations_preserve_legacy_text_without_structured_paths():
+    hub = _framework_hub({})
+    hub["architecture"]["observations"] = ["Potential entry points: a.py, b.py."]
+    hub["architecture"].pop("observation_entry_points", None)
+
+    section = _section(render_knowledge_hub_html(hub), "architecture")
+
+    assert "<li>Potential entry points: a.py, b.py.</li>" in section
+
+
+def test_architecture_learning_path_uses_alternating_rows_for_detail_items():
+    hub = _framework_hub({})
+    hub["architecture"]["suggested_learning_path"] = [
+        {"title": "Start <here>", "detail": "Read `a` (path,one.py), `b` (path.py).",
+         "detail_prefix": "Read", "detail_items": ["`a` (path,one.py)", "`b` (<path>.py)"],
+         "detail_suffix": "."},
+        {"title": "Explore", "detail": "Follow `c`, `d` into dependencies.",
+         "detail_prefix": "Follow", "detail_items": ["`c`", "`d`"],
+         "detail_suffix": " into dependencies."},
+        {"title": "Single", "detail": "Read `single.py`."},
+    ]
+
+    html = render_knowledge_hub_html(hub)
+    architecture = _section(html, "architecture")
+    learning = architecture.split('<div class="block" id="arch-learning-path">', 1)[1].split("</div>", 1)[0]
+
+    assert (
+        '<ol><li><strong>Start &lt;here&gt;</strong> — Read:'
+        '<ul class="source-location-list"><li><code>a</code> (path,one.py)</li>'
+        '<li><code>b</code> (&lt;path&gt;.py)</li></ul></li>'
+        '<li><strong>Explore</strong> — Follow:'
+        '<ul class="source-location-list"><li><code>c</code></li>'
+        '<li><code>d</code></li></ul>into dependencies.</li>'
+        '<li><strong>Single</strong> — Read `single.py`.</li></ol>'
+    ) in learning
+    assert ".source-location-list li:nth-child(odd):not(:only-child)" in html
+    assert ".source-location-list li:nth-child(even)" in html
 
 
 def test_architecture_jump_links_select_their_view_and_scroll_to_target():

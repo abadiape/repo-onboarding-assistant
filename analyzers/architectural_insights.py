@@ -5,7 +5,7 @@ import ast
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict
 
 from analyzers.constants import TOP_K_LARGE, TOP_K_WIDE
 from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex
@@ -18,6 +18,18 @@ from models.symbols import Symbol
 
 logger = logging.getLogger(__name__)
 
+
+class _LearningStepDetails(TypedDict, total=False):
+    detail_prefix: str
+    detail_items: list[str]
+    detail_suffix: str
+
+
+class LearningStep(_LearningStepDetails):
+    title: str
+    detail: str
+
+
 def _is_application_path(path: str) -> bool:
     return classify_path(path)[0] == "high"
 
@@ -27,7 +39,7 @@ class ArchitecturalInsights:
     entry_points: list[dict[str, Any]] = field(default_factory=list)
     hotspots: list[dict[str, Any]] = field(default_factory=list)
     execution_flows: list[dict[str, Any]] = field(default_factory=list)
-    learning_path: list[dict[str, str]] = field(default_factory=list)
+    learning_path: list[LearningStep] = field(default_factory=list)
     dependency_overview: dict[str, Any] = field(default_factory=dict)
 
 
@@ -489,7 +501,7 @@ def _learning_path(
     entries: list[dict[str, Any]],
     hotspots: list[dict[str, Any]],
     architecture: ArchitectureModel,
-) -> list[dict[str, str]]:
+) -> list[LearningStep]:
     archetype_kind = archetype.archetype if archetype else RepositoryArchetype.UNKNOWN
     command_entries = [item for item in entries if item["type"] in {"CLI Command", "Python Script"}]
     routes = [item for item in entries if is_route_entry(item)]
@@ -499,24 +511,57 @@ def _learning_path(
         item for item in architecture.components
         if any(token in f"{item.name} {item.type}".lower() for token in ("service", "domain", "application"))
     ]
-    steps: list[dict[str, str]] = []
+    steps: list[LearningStep] = []
 
     def add(title: str, detail: str) -> None:
         steps.append({"title": title, "detail": detail})
 
+    def add_list(
+        title: str, prefix: str, items: list[str], fallback: str, suffix: str,
+    ) -> None:
+        step: LearningStep = {
+            "title": title,
+            "detail": f"{prefix} {', '.join(items) or fallback}{suffix}",
+        }
+        if len(items) > 1:
+            step.update(detail_prefix=prefix, detail_items=items, detail_suffix=suffix)
+        steps.append(step)
+
     if archetype_kind == RepositoryArchetype.LIBRARY or archetype_kind == RepositoryArchetype.SDK:
-        add("Start with the public API", "Read " + (", ".join(f"`{item['file']}`" for item in public_api[:4]) or "the package initializer and documented exports") + ".")
+        add_list(
+            "Start with the public API", "Read", [f"`{item['file']}`" for item in public_api[:4]],
+            "the package initializer and documented exports", ".",
+        )
         add("Trace core modules", "Follow exported symbols into the modules that implement them.")
         add("Inspect extension points", "Review registration, provider, or plugin components before changing integrations.")
     elif archetype_kind == RepositoryArchetype.CLI_TOOL or (command_entries and not routes):
-        add("Start with commands", "Read " + (", ".join(f"`{item['symbol']}` ({item['file']})" for item in command_entries[:4]) or "the command-line entry module") + ".")
+        add_list(
+            "Start with commands", "Read",
+            [f"`{item['symbol']}` ({item['file']})" for item in command_entries[:4]],
+            "the command-line entry module", ".",
+        )
         add("Trace command execution", "Follow a command through the resolved local call paths and inspect its central workflows.")
         add("Explore supporting modules", "Then inspect core utilities, configuration, and persistence or external integrations.")
     else:
-        add("Start at request entry points", "Read " + (", ".join(f"`{item['symbol']}` ({item['file']})" for item in routes[:4]) or "the application entry point and framework routing configuration") + ".")
-        add("Trace workflow coordinators", "Follow " + (", ".join(f"`{item['symbol']}`" for item in coordinators[:4]) or "the resolved calls from an entry point") + " into their local dependencies.")
-        add("Explore core services and domain logic", "Start with " + (", ".join(f"`{item.name}`" for item in services[:4]) or "the components connected to the main execution paths") + ".")
-    add("Review persistence and integrations", "Inspect data stores and external dependencies: " + (", ".join(architecture.data_stores + architecture.external_dependencies) or "none were inferred") + ".")
+        add_list(
+            "Start at request entry points", "Read",
+            [f"`{item['symbol']}` ({item['file']})" for item in routes[:4]],
+            "the application entry point and framework routing configuration", ".",
+        )
+        add_list(
+            "Trace workflow coordinators", "Follow",
+            [f"`{item['symbol']}`" for item in coordinators[:4]],
+            "the resolved calls from an entry point", " into their local dependencies.",
+        )
+        add_list(
+            "Explore core services and domain logic", "Start with",
+            [f"`{item.name}`" for item in services[:4]],
+            "the components connected to the main execution paths", ".",
+        )
+    add_list(
+        "Review persistence and integrations", "Inspect data stores and external dependencies:",
+        architecture.data_stores + architecture.external_dependencies, "none were inferred", ".",
+    )
     add("Verify the evidence", "Use the referenced source files and tests to confirm inferred responsibilities and runtime behavior.")
     return steps
 

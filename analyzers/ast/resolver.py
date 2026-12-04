@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import replace
 import logging
 from pathlib import Path
 
@@ -12,6 +13,163 @@ from models.models import RepositoryFile
 from models.symbols import CallEdge, Relationship, Symbol
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_javascript_express_relations(
+    root: Path, symbols: list[Symbol], relationships: list[Relationship],
+) -> None:
+    resolver_id = "javascript-express-static-v1"
+    symbols_by_id = {symbol.id: symbol for symbol in symbols}
+    module_paths = {
+        symbol.path for symbol in symbols
+        if symbol.kind == "module" and symbol.language == "JavaScript"
+    }
+    exports: dict[tuple[str, str, str], list[str]] = defaultdict(list)
+    for relation in relationships:
+        if relation.framework_metadata.get("resolver_id") != resolver_id:
+            continue
+        if relation.relationship_type not in {"EXPORTS_ROUTER", "EXPORTS_APPLICATION"}:
+            continue
+        target = symbols_by_id.get(relation.target_id)
+        export_name = relation.framework_metadata.get("export_name")
+        if target is not None and isinstance(export_name, str):
+            exports[(target.path, export_name, relation.relationship_type)].append(target.id)
+
+    def imported_module(importer_path: str, specifier: str) -> str | None:
+        if not specifier.startswith("."):
+            return None
+        target = Path(importer_path).parent / specifier
+        candidates = [target] if target.suffix else [
+            target.with_suffix(".js"), target / "index.js",
+        ]
+        for candidate in candidates:
+            try:
+                relative = (root / candidate).resolve().relative_to(root.resolve()).as_posix()
+            except ValueError:
+                continue
+            if relative in module_paths:
+                return relative
+        return None
+
+    resolved: list[Relationship] = []
+    for relation in relationships:
+        metadata = relation.framework_metadata
+        if (
+            metadata.get("resolver_id") != resolver_id
+            or relation.relationship_type not in {"MOUNTS_ROUTER", "BOOTSTRAPS_APPLICATION"}
+            or (
+                relation.relationship_type == "BOOTSTRAPS_APPLICATION"
+                and not metadata.get("cross_module")
+            )
+        ):
+            resolved.append(relation)
+            continue
+        source = symbols_by_id.get(relation.source_id)
+        specifier = metadata.get("module_specifier")
+        import_name = metadata.get("import_name")
+        if source is None or not isinstance(specifier, str) or not isinstance(import_name, str):
+            continue
+        target_path = imported_module(source.path, specifier)
+        if target_path is None:
+            continue
+        export_type = (
+            "EXPORTS_ROUTER"
+            if relation.relationship_type == "MOUNTS_ROUTER"
+            else "EXPORTS_APPLICATION"
+        )
+        targets = exports.get((target_path, import_name, export_type), [])
+        if len(targets) != 1:
+            continue
+        relation.target_id = targets[0]
+        metadata["resolution_status"] = "resolved"
+        metadata["target_module"] = target_path
+        resolved.append(relation)
+    relationships[:] = resolved
+
+    mounts_by_parent: dict[str, list[Relationship]] = defaultdict(list)
+    for relation in relationships:
+        if (
+            relation.relationship_type == "MOUNTS_ROUTER"
+            and relation.framework_metadata.get("resolver_id") == resolver_id
+            and relation.framework_metadata.get("resolution_status") == "resolved"
+        ):
+            mounts_by_parent[relation.source_id].append(relation)
+
+    prefixes_by_router: dict[str, set[str | None]] = defaultdict(set)
+
+    def joined_path(prefix: str | None, path: object) -> str | None:
+        if prefix is None or not isinstance(path, str):
+            return None
+        parts = [part.strip("/") for part in (prefix, path) if part.strip("/")]
+        return "/" + "/".join(parts) if parts else "/"
+
+    def visit_router(
+        router_id: str, prefix: str | None, visiting: frozenset[str],
+    ) -> None:
+        if router_id in visiting:
+            return
+        prefixes_by_router[router_id].add(prefix)
+        for relation in mounts_by_parent.get(router_id, []):
+            child = symbols_by_id.get(relation.target_id)
+            if child is None or child.kind != "router":
+                continue
+            child_prefix = relation.framework_metadata.get("route_prefix")
+            if child_prefix is not None and not isinstance(child_prefix, str):
+                child_prefix = None
+            visit_router(
+                child.id, joined_path(prefix, child_prefix), visiting | {router_id},
+            )
+
+    for relation in relationships:
+        if relation.relationship_type != "MOUNTS_ROUTER":
+            continue
+        parent = symbols_by_id.get(relation.source_id)
+        child = symbols_by_id.get(relation.target_id)
+        if parent is None or parent.kind != "application" or child is None or child.kind != "router":
+            continue
+        prefix = relation.framework_metadata.get("route_prefix")
+        if prefix is not None and not isinstance(prefix, str):
+            prefix = None
+        visit_router(child.id, prefix, frozenset({parent.id}))
+
+    route_groups: dict[str, list[Relationship]] = defaultdict(list)
+    for relation in relationships:
+        if (
+            relation.framework_metadata.get("resolver_id") == resolver_id
+            and relation.relationship_type in {"HANDLES_ROUTE", "DECLARES_ROUTE"}
+            and isinstance(relation.framework_metadata.get("router_owner"), str)
+        ):
+            route_groups[relation.target_id].append(relation)
+
+    removed_ids: set[int] = set()
+    mounted_routes: list[Relationship] = []
+    for route_id, route_relations in route_groups.items():
+        owner_id = str(route_relations[0].framework_metadata["router_owner"])
+        prefixes = prefixes_by_router.get(owner_id, set())
+        mounted_prefixes = sorted(
+            (prefix for prefix in prefixes if prefix != ""),
+            key=lambda prefix: (prefix is None, prefix or ""),
+        )
+        if not mounted_prefixes:
+            continue
+        if "" not in prefixes:
+            removed_ids.update(id(relation) for relation in route_relations)
+        for index, prefix in enumerate(mounted_prefixes):
+            mounted_id = f"{route_id}:mounted:{index}"
+            for relation in route_relations:
+                metadata = dict(relation.framework_metadata)
+                metadata["local_route"] = metadata.get("route")
+                metadata["route"] = joined_path(prefix, metadata.get("route"))
+                metadata["mount_prefix"] = prefix
+                mounted_routes.append(replace(
+                    relation, target_id=mounted_id,
+                    framework_metadata=metadata, evidence=relation.evidence[:],
+                ))
+    if removed_ids or mounted_routes:
+        relationships[:] = [
+            relation for relation in relationships if id(relation) not in removed_ids
+        ]
+        relationships.extend(mounted_routes)
 
 
 def collect_symbols(
@@ -145,6 +303,7 @@ def collect_symbols(
     relationships.extend(resolve_relationships(
         symbols, parsed, resolved_imports, framework_resolution, framework_dependencies, call_edges,
     ))
+    _resolve_javascript_express_relations(root, symbols, relationships)
     if framework_resolution is not None:
         frameworks = framework_resolution.setdefault("frameworks", {})
         detected = set(framework_resolution.get("detected_frameworks", []))
@@ -175,6 +334,7 @@ def collect_symbols(
             item for item in relationships
             if item.framework_metadata.get("resolver_id") in {
                 "typescript-express-static-v1", "typescript-nestjs-decorator-v1",
+                "javascript-express-static-v1",
             }
         ]
         if typescript_relationships:
