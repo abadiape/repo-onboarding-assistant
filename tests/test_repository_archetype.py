@@ -59,6 +59,11 @@ def test_markdown_badge_reference_definitions_do_not_leak_into_guide_or_architec
     repo.mkdir()
     (repo / "README.md").write_text(
         '<p align="center"><img src="logo.svg" alt="Logo"></p>\n\n'
+        "[![Sponsor][sponsor-badge]][sponsor] "
+        "[![TypeScript version][ts-badge]][typescript-7-0] "
+        "[![Node.js version][nodejs-badge]][nodejs] "
+        "[![APLv2][license-badge]][license] "
+        "[![Build Status - GitHub Actions][gha-badge]][gha-ci]\n\n"
         "[circleci-image]: https://img.shields.io/circleci/build/example?token=abc123\n"
         "[circleci-url]: https://circleci.com/gh/example\n\n"
         '<p align="center">A progressive <a href="https://nodejs.org">Node.js</a> '
@@ -77,6 +82,28 @@ def test_markdown_badge_reference_definitions_do_not_leak_into_guide_or_architec
     html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
     assert "Purpose:</strong> A progressive Node.js framework" in html
     assert "circleci-image" not in html and "circleci-url" not in html
+
+
+def test_rst_link_in_readme_purpose_is_readable_in_guide_and_architecture(tmp_path):
+    repo = tmp_path / "django-contact-form"
+    repo.mkdir()
+    (repo / "README.md").write_text(
+        "Full code accompanying `Django contact form tutorial <https://example.com/>`_.\n",
+        encoding="utf-8",
+    )
+    output = tmp_path / "output"
+    run_onboarding(repo, output)
+
+    hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
+    purpose = "Full code accompanying Django contact form tutorial."
+    assert hub["onboarding_experience"]["repository_overview"]["purpose"] == purpose
+    assert hub["architecture"]["description"] == purpose
+    html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
+    guide = html.split('<section id="overview">', 1)[1].split("</section>", 1)[0]
+    architecture = html.split('<section id="architecture">', 1)[1].split("</section>", 1)[0]
+    assert f"Purpose:</strong> {purpose}" in guide
+    assert purpose in architecture
+    assert "`_" not in guide and "`_" not in architecture
 
 
 def test_readme_evidence_preserves_the_sentence_that_actually_matched():

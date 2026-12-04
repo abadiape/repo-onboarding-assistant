@@ -305,8 +305,10 @@ def _render_framework_relationships(model: RepositoryModel) -> str:
             )) + ".</p>"
         )
     relationship_count = sum(summary.get("relationship_count", 0) for summary in frameworks.values())
+    group_count = len(frameworks)
+    group_label = "group" if group_count == 1 else "groups"
     return (
-        f'<p class="section-intro">{relationship_count} relationships across {len(frameworks)} groups. '
+        f'<p class="section-intro">{relationship_count} relationships across {group_count} {group_label}. '
         'Each group shows up to three examples; expand an example for source identifiers, resolution status, and source locations.</p>'
         '<div class="framework-list">' + "".join(cards)
         + '<p><a href="knowledge_hub.html#framework-relationships">Explore framework relationship evidence in the Knowledge Hub</a></p>'

@@ -1,4 +1,4 @@
-"""Bounded static discovery for Express and NestJS TypeScript sources."""
+"""Bounded static discovery for Express JavaScript/TypeScript and NestJS TypeScript."""
 from __future__ import annotations
 
 import ast
@@ -141,26 +141,29 @@ def _join_paths(prefix: str, suffix: str) -> str:
 
 class TypeScriptParser:
     language = "TypeScript"
-    extensions = (".ts", ".tsx")
+    extensions = (".ts", ".tsx", ".js")
 
     def parse(self, root: Path, path: str) -> ParseResult:
         result = ParseResult()
+        is_javascript = Path(path).suffix.lower() == ".js"
+        language = "JavaScript" if is_javascript else self.language
+        symbol_prefix = "javascript" if is_javascript else "typescript"
         try:
             resolved = (root / path).resolve()
             resolved.relative_to(root.resolve())
             source = resolved.read_text(encoding="utf-8")
         except (OSError, UnicodeError, ValueError) as exc:
-            logger.warning("Cannot read TypeScript source %s: %s", path, exc)
+            logger.warning("Cannot read source file %s: %s", path, exc)
             return result
 
         lines = source.splitlines()
         tokens, pairs = _tokenize(source)
         module_name = Path(path).with_suffix("").as_posix().replace("/", ".")
         module = Symbol(
-            id=f"typescript:module:{path}", qualified_name=module_name, kind="module",
-            language=self.language, path=path, start_line=1, end_line=max(1, len(lines)),
+            id=f"{symbol_prefix}:module:{path}", qualified_name=module_name, kind="module",
+            language=language, path=path, start_line=1, end_line=max(1, len(lines)),
             parent_symbol_id=None, visibility="public",
-            evidence=[Evidence(path, 1, 0, lines[0] if lines else "", "typescript-static-v1")],
+            evidence=[Evidence(path, 1, 0, lines[0] if lines else "", f"{symbol_prefix}-static-v1")],
         )
         result.symbols.append(module)
 
@@ -172,7 +175,11 @@ class TypeScriptParser:
             source_id: str, target_id: str, relationship_type: str, framework: str,
             token: _Token, **metadata: object,
         ) -> Relationship:
-            detector = _RESOLVER_IDS[framework]
+            detector = (
+                "javascript-express-static-v1"
+                if is_javascript and framework == "express"
+                else _RESOLVER_IDS[framework]
+            )
             return Relationship(
                 source_id, target_id, relationship_type, 0.9, True,
                 [evidence(token, detector)],
@@ -198,12 +205,12 @@ class TypeScriptParser:
                 continue
             name_token = tokens[index + 1]
             symbol = Symbol(
-                id=f"typescript:class:{path}:{name_token.line}:{name_token.column}",
+                id=f"{symbol_prefix}:class:{path}:{name_token.line}:{name_token.column}",
                 qualified_name=f"{module_name}.{name_token.value}", kind="class",
-                language=self.language, path=path, start_line=name_token.line,
+                language=language, path=path, start_line=name_token.line,
                 end_line=tokens[pairs[body_start]].line, parent_symbol_id=module.id,
                 visibility="private" if name_token.value.startswith("_") else "public",
-                evidence=[evidence(token, "typescript-declaration-v1")],
+                evidence=[evidence(token, f"{symbol_prefix}-declaration-v1")],
             )
             record = _Class(symbol, index, body_start, pairs[body_start])
             class_records.append(record)
@@ -294,12 +301,12 @@ class TypeScriptParser:
                 )
                 end_index = pairs.get(body_open, body_open)
                 symbol = Symbol(
-                    id=f"typescript:function:{path}:{name_token.line}:{name_token.column}",
+                    id=f"{symbol_prefix}:function:{path}:{name_token.line}:{name_token.column}",
                     qualified_name=f"{module_name}.{name_token.value}", kind="function",
-                    language=self.language, path=path, start_line=name_token.line,
+                    language=language, path=path, start_line=name_token.line,
                     end_line=tokens[end_index].line if end_index >= 0 else name_token.line,
                     parent_symbol_id=module.id, visibility="private" if name_token.value.startswith("_") else "public",
-                    evidence=[evidence(token, "typescript-declaration-v1")],
+                    evidence=[evidence(token, f"{symbol_prefix}-declaration-v1")],
                 )
                 result.symbols.append(symbol)
                 result.relationships.append(Relationship(
@@ -337,12 +344,12 @@ class TypeScriptParser:
                 )
                 end_index = pairs.get(body_open, end - 1)
                 symbol = Symbol(
-                    id=f"typescript:function:{path}:{name_token.line}:{name_token.column}",
+                    id=f"{symbol_prefix}:function:{path}:{name_token.line}:{name_token.column}",
                     qualified_name=f"{module_name}.{name_token.value}", kind="function",
-                    language=self.language, path=path, start_line=name_token.line,
+                    language=language, path=path, start_line=name_token.line,
                     end_line=tokens[end_index].line if end_index >= 0 else name_token.line,
                     parent_symbol_id=module.id, visibility="private" if name_token.value.startswith("_") else "public",
-                    evidence=[evidence(name_token, "typescript-declaration-v1")],
+                    evidence=[evidence(name_token, f"{symbol_prefix}-declaration-v1")],
                 )
                 result.symbols.append(symbol)
                 result.relationships.append(Relationship(
@@ -398,7 +405,7 @@ class TypeScriptParser:
                     )
                     result.relationships.append(add_relationship(
                         nest_module.symbol.id,
-                        target.id if target else f"unresolved:typescript:{member_name}",
+                        target.id if target else f"unresolved:{symbol_prefix}:{member_name}",
                         relationship_type, "nestjs",
                         nest_module.module_decorator_token or tokens[nest_module.token_index],
                         member_name=member_name,
@@ -410,9 +417,9 @@ class TypeScriptParser:
             for method_index, decorators in method_decorators.items():
                 method_token = record.method_tokens[method_index]
                 method_symbol = Symbol(
-                    id=f"typescript:method:{path}:{method_token.line}:{method_token.column}",
+                    id=f"{symbol_prefix}:method:{path}:{method_token.line}:{method_token.column}",
                     qualified_name=f"{record.symbol.qualified_name}.{method_token.value}",
-                    kind="method", language=self.language, path=path,
+                    kind="method", language=language, path=path,
                     start_line=method_token.line, end_line=method_token.line,
                     parent_symbol_id=record.symbol.id, visibility="private" if method_token.value.startswith("_") else "public",
                     evidence=[evidence(method_token, _RESOLVER_IDS["nestjs"])],
@@ -433,7 +440,7 @@ class TypeScriptParser:
                         _join_paths(controller_path, endpoint)
                         if isinstance(controller_path, str) and isinstance(endpoint, str) else None
                     )
-                    route_id = f"typescript:route:{path}:{decorator_token.line}:{decorator_token.column}"
+                    route_id = f"{symbol_prefix}:route:{path}:{decorator_token.line}:{decorator_token.column}"
                     metadata = {
                         "route": route,
                         "http_methods": [method],
@@ -451,6 +458,11 @@ class TypeScriptParser:
                     ))
 
         express_names, router_names = _express_import_names(tokens, pairs)
+        module_imports = _esm_import_bindings(tokens, pairs)
+        if is_javascript and not any(
+            specifier == "express" for specifier, _ in module_imports.values()
+        ):
+            express_names, router_names = set(), set()
         application_symbols: dict[str, Symbol] = {}
         router_symbols: dict[str, Symbol] = {}
         express_calls: list[tuple[int, str | None]] = []
@@ -468,14 +480,16 @@ class TypeScriptParser:
                 if assigned:
                     application_symbols[assigned] = _add_named_symbol(
                         result, module, path, module_name, assigned, tokens, index - 1,
-                        "application", evidence, "typescript-express-static-v1",
+                        "application", evidence, language, symbol_prefix,
+                        "javascript-express-static-v1" if is_javascript else "typescript-express-static-v1",
                     )
             if callee.value in router_names:
                 assigned = _assigned_name(tokens, index - 1)
                 if assigned:
                     router_symbols[assigned] = _add_named_symbol(
                         result, module, path, module_name, assigned, tokens, index - 1,
-                        "router", evidence, "typescript-express-static-v1",
+                        "router", evidence, language, symbol_prefix,
+                        "javascript-express-static-v1" if is_javascript else "typescript-express-static-v1",
                     )
 
         mounts: list[tuple[str, str, str, _Token]] = []
@@ -500,6 +514,35 @@ class TypeScriptParser:
                     first_name = _name(args[0])
                     if first_name in router_symbols:
                         mounts.append((receiver, first_name, "", call_token))
+                if is_javascript:
+                    parent_symbol = application_symbols.get(receiver) or router_symbols.get(receiver)
+                    first_child = _name(args[0]) if args else None
+                    literal_prefix = _literal(args[0]) if args else None
+                    if first_child in module_imports:
+                        child_groups = args
+                        mount_prefix = ""
+                    elif isinstance(literal_prefix, str):
+                        child_groups = args[1:]
+                        mount_prefix = literal_prefix
+                    else:
+                        child_groups = args[1:] if args else []
+                        mount_prefix = None if args else ""
+                    if parent_symbol is not None:
+                        for group in child_groups:
+                            child = _name(group)
+                            imported = module_imports.get(child or "")
+                            if imported is None or not imported[0].startswith("."):
+                                continue
+                            specifier, imported_name = imported
+                            result.relationships.append(add_relationship(
+                                parent_symbol.id,
+                                f"unresolved:javascript-router:{path}:{call_token.line}:{call_token.column}:{child}",
+                                "MOUNTS_ROUTER", "express", call_token,
+                                module_specifier=specifier,
+                                import_name=imported_name,
+                                local_name=child,
+                                route_prefix=mount_prefix,
+                            ))
             if method_name in _HTTP_METHODS and (receiver in application_symbols or receiver in router_symbols):
                 route_calls.append((index, receiver, method_name, args, call_token))
 
@@ -539,6 +582,7 @@ class TypeScriptParser:
                 handler = _express_handler(
                     handler_group, path, module_name, method_name, call_token,
                     result, module, all_symbols_by_name, all_symbols_by_id, evidence,
+                    language, symbol_prefix,
                 )
                 if handler is None:
                     continue
@@ -547,8 +591,12 @@ class TypeScriptParser:
                         _join_paths(prefix, endpoint)
                         if isinstance(endpoint, str) else None
                     )
-                    route_id = f"typescript:route:{path}:{call_token.line}:{call_token.column}:{handler.id}"
-                    metadata = {"route": route, "http_methods": [_HTTP_METHODS[method_name]]}
+                    route_id = f"{symbol_prefix}:route:{path}:{call_token.line}:{call_token.column}:{handler.id}"
+                    metadata = {
+                        "route": route,
+                        "http_methods": [_HTTP_METHODS[method_name]],
+                        "router_owner": owner_symbol.id,
+                    }
                     result.relationships.append(add_relationship(
                         handler.id, route_id, "HANDLES_ROUTE", "express", call_token,
                         **metadata,
@@ -570,13 +618,56 @@ class TypeScriptParser:
                     if tokens[index].value == assigned and tokens[index + 1].value == "."
                     and tokens[index + 2].value == "listen"
                 ),
-                call_token,
+                None,
             )
+            if listen_token is None:
+                if is_javascript:
+                    continue
+                listen_token = call_token
             result.relationships.append(add_relationship(
-                owner.id, f"typescript:application:{path}:{assigned}",
+                owner.id, f"{symbol_prefix}:application:{path}:{assigned}",
                 "BOOTSTRAPS_APPLICATION", "express", listen_token,
                 application=assigned,
             ))
+
+        if is_javascript:
+            for export_name, local_name, export_token in _esm_exports(tokens, pairs):
+                router = router_symbols.get(local_name)
+                application = application_symbols.get(local_name)
+                if router is not None:
+                    result.relationships.append(add_relationship(
+                        module.id, router.id, "EXPORTS_ROUTER", "express",
+                        export_token,
+                        export_name=export_name,
+                    ))
+                elif application is not None:
+                    result.relationships.append(add_relationship(
+                        module.id, application.id, "EXPORTS_APPLICATION", "express",
+                        export_token,
+                        export_name=export_name,
+                    ))
+
+            for index, token in enumerate(tokens[:-3]):
+                local_name = token.value
+                imported = module_imports.get(local_name)
+                if (
+                    token.kind != "identifier" or imported is None
+                    or tokens[index + 1].value != "."
+                    or tokens[index + 2].value != "listen"
+                    or tokens[index + 3].value != "("
+                    or not imported[0].startswith(".")
+                ):
+                    continue
+                specifier, imported_name = imported
+                result.relationships.append(add_relationship(
+                    module.id,
+                    f"unresolved:javascript-application:{path}:{token.line}:{token.column}",
+                    "BOOTSTRAPS_APPLICATION", "express", tokens[index + 2],
+                    application=local_name,
+                    module_specifier=specifier,
+                    import_name=imported_name,
+                    cross_module=True,
+                ))
 
         nest_factory_calls = [
             index for index, token in enumerate(tokens[:-3])
@@ -593,10 +684,44 @@ class TypeScriptParser:
                 module,
             )
             result.relationships.append(add_relationship(
-                owner.id, f"typescript:application:{path}:nestjs",
+                owner.id, f"{symbol_prefix}:application:{path}:nestjs",
                 "BOOTSTRAPS_APPLICATION", "nestjs", tokens[call_index],
                 application="NestFactory.create",
             ))
+
+        if is_javascript:
+            express_relationships = [
+                item for item in result.relationships
+                if item.framework_metadata.get("resolver_id") == "javascript-express-static-v1"
+            ]
+            if not express_relationships:
+                result.symbols = []
+                result.relationships = []
+            else:
+                relevant_symbols = {
+                    module.id,
+                    *(symbol.id for symbol in application_symbols.values()),
+                    *(symbol.id for symbol in router_symbols.values()),
+                    *(
+                        item.source_id for item in express_relationships
+                        if item.relationship_type == "HANDLES_ROUTE"
+                    ),
+                    *(
+                        item.target_id for item in express_relationships
+                        if item.relationship_type in {"EXPORTS_ROUTER", "EXPORTS_APPLICATION"}
+                    ),
+                }
+                result.symbols = [
+                    symbol for symbol in result.symbols if symbol.id in relevant_symbols
+                ]
+                result.relationships = [
+                    item for item in result.relationships
+                    if item.framework_metadata.get("resolver_id") == "javascript-express-static-v1"
+                    or (
+                        item.relationship_type == "DECLARES"
+                        and item.target_id in relevant_symbols
+                    )
+                ]
 
         result.source_lines = lines
         return result
@@ -675,6 +800,76 @@ def _express_import_names(
     return express_names, router_names
 
 
+def _esm_import_bindings(
+    tokens: list[_Token], pairs: dict[int, int],
+) -> dict[str, tuple[str, str]]:
+    bindings: dict[str, tuple[str, str]] = {}
+    for index, token in enumerate(tokens[:-1]):
+        if (
+            token.value != "import" or tokens[index + 1].value == "("
+            or tokens[index + 1].kind == "string"
+        ):
+            continue
+        from_index = next(
+            (
+                cursor for cursor in range(index + 1, len(tokens) - 1)
+                if tokens[cursor].value == "from"
+                and tokens[cursor + 1].kind == "string"
+            ),
+            -1,
+        )
+        if from_index < 0:
+            continue
+        specifier = _literal([tokens[from_index + 1]])
+        if specifier is None:
+            continue
+        for group in _groups(tokens, pairs, index + 1, from_index):
+            if not group:
+                continue
+            if group[0].kind == "identifier" and group[0].value != "type":
+                bindings[group[0].value] = (specifier, "default")
+            elif group[0].value == "*" and len(group) >= 3 and group[1].value == "as":
+                bindings[group[-1].value] = (specifier, "*")
+            elif group[0].value == "{" and len(group) >= 2:
+                for imported in _groups(group, _token_pairs(group), 1, len(group) - 1):
+                    if not imported or imported[0].kind != "identifier":
+                        continue
+                    original = imported[0].value
+                    local = (
+                        imported[-1].value
+                        if len(imported) >= 3 and imported[1].value == "as"
+                        else original
+                    )
+                    bindings[local] = (specifier, original)
+    return bindings
+
+
+def _esm_exports(
+    tokens: list[_Token], pairs: dict[int, int],
+) -> list[tuple[str, str, _Token]]:
+    exports: list[tuple[str, str, _Token]] = []
+    for index, token in enumerate(tokens):
+        if token.value != "export" or index + 1 >= len(tokens):
+            continue
+        if (
+            tokens[index + 1].value == "default"
+            and index + 2 < len(tokens)
+            and tokens[index + 2].kind == "identifier"
+        ):
+            exports.append(("default", tokens[index + 2].value, token))
+        elif tokens[index + 1].value == "{" and index + 1 in pairs:
+            for group in _groups(tokens, pairs, index + 2, pairs[index + 1]):
+                if not group or group[0].kind != "identifier":
+                    continue
+                exported = (
+                    group[-1].value
+                    if len(group) >= 3 and group[1].value == "as"
+                    else group[0].value
+                )
+                exports.append((exported, group[0].value, token))
+    return exports
+
+
 def _assigned_name(tokens: list[_Token], call_index: int) -> str | None:
     boundary = call_index
     while boundary > 0 and tokens[boundary - 1].value not in {";", "{", "}"}:
@@ -694,7 +889,8 @@ def _assigned_name(tokens: list[_Token], call_index: int) -> str | None:
 
 def _add_named_symbol(
     result: ParseResult, module: Symbol, path: str, module_name: str, name: str,
-    tokens: list[_Token], call_index: int, kind: str, evidence_factory, detector: str,
+    tokens: list[_Token], call_index: int, kind: str, evidence_factory,
+    language: str, symbol_prefix: str, detector: str,
 ) -> Symbol:
     boundary = call_index
     while boundary > 0 and tokens[boundary - 1].value not in {";", "{", "}"}:
@@ -706,8 +902,8 @@ def _add_named_symbol(
     )
     token = tokens[assignment_index + 1] if assignment_index + 1 < len(tokens) else tokens[call_index]
     symbol = Symbol(
-        id=f"typescript:{kind}:{path}:{token.line}:{token.column}",
-        qualified_name=f"{module_name}.{name}", kind=kind, language="TypeScript",
+        id=f"{symbol_prefix}:{kind}:{path}:{token.line}:{token.column}",
+        qualified_name=f"{module_name}.{name}", kind=kind, language=language,
         path=path, start_line=token.line, end_line=token.line,
         parent_symbol_id=module.id, visibility="private" if name.startswith("_") else "public",
         evidence=[evidence_factory(token, detector)],
@@ -722,7 +918,7 @@ def _add_named_symbol(
 def _express_handler(
     group: list[_Token], path: str, module_name: str, method: str, call_token: _Token,
     result: ParseResult, module: Symbol, symbols_by_name: dict[str, list[Symbol]],
-    symbols_by_id: dict[str, Symbol], evidence_factory,
+    symbols_by_id: dict[str, Symbol], evidence_factory, language: str, symbol_prefix: str,
 ) -> Symbol | None:
     if not group:
         return None
@@ -734,11 +930,11 @@ def _express_handler(
     if inline:
         name = f"anonymous_{method}_{call_token.line}"
         symbol = Symbol(
-            id=f"typescript:route-handler:{path}:{call_token.line}:{call_token.column}:{name}",
+            id=f"{symbol_prefix}:route-handler:{path}:{call_token.line}:{call_token.column}:{name}",
             qualified_name=f"{module_name}.{name}", kind="route_handler",
-            language="TypeScript", path=path, start_line=call_token.line,
+            language=language, path=path, start_line=call_token.line,
             end_line=call_token.line, parent_symbol_id=module.id, visibility="private",
-            evidence=[evidence_factory(group[0], "typescript-express-handler-v1")],
+            evidence=[evidence_factory(group[0], f"{symbol_prefix}-express-handler-v1")],
         )
         result.symbols.append(symbol)
         symbols_by_id[symbol.id] = symbol
@@ -751,11 +947,11 @@ def _express_handler(
     qualified = _name(group) or name
     final_name = qualified.rsplit(".", 1)[-1]
     symbol = Symbol(
-        id=f"typescript:route-handler-reference:{path}:{call_token.line}:{call_token.column}:{final_name}",
+        id=f"{symbol_prefix}:route-handler-reference:{path}:{call_token.line}:{call_token.column}:{final_name}",
         qualified_name=f"{module_name}.{qualified}", kind="route_handler",
-        language="TypeScript", path=path, start_line=call_token.line,
+        language=language, path=path, start_line=call_token.line,
         end_line=call_token.line, parent_symbol_id=module.id, visibility="public",
-        evidence=[evidence_factory(name_token, "typescript-express-handler-reference-v1")],
+        evidence=[evidence_factory(name_token, f"{symbol_prefix}-express-handler-reference-v1")],
     )
     result.symbols.append(symbol)
     symbols_by_id[symbol.id] = symbol

@@ -46,6 +46,21 @@ def test_readme_summary_skips_markdown_reference_link_definitions(tmp_path):
     )
 
 
+def test_readme_summary_normalizes_rst_links_without_changing_inline_code(tmp_path):
+    (tmp_path / "README.md").write_text(
+        "Full code accompanying `Django contact form tutorial <https://example.com/>`_. "
+        "See `another guide <https://example.com/guide>`__ and run `python manage.py`.\n",
+        encoding="utf-8",
+    )
+
+    inventory = scan_repository(tmp_path)
+
+    assert inventory.readme_summary == (
+        "Full code accompanying Django contact form tutorial. "
+        "See another guide and run `python manage.py`."
+    )
+
+
 def test_openapi_size_limit_reports_skipped_candidate(tmp_path, monkeypatch):
     from analyzers import openapi_inventory
 

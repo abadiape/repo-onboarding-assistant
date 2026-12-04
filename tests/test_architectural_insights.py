@@ -1,12 +1,14 @@
 import json
 
 from analyzers.architectural_insights import (
+    _learning_path,
     analyze_architectural_insights,
     render_repository_architecture_story,
 )
 from analyzers.architecture_analyzer import extract_architecture
 from analyzers.repository_archetype import analyze_repository_archetype
 from analyzers.repository_scan import scan_repository
+from models.architecture_model import ArchitectureModel
 from skills.onboarding_skill import run_onboarding
 
 
@@ -15,6 +17,29 @@ def _write(root, files):
         target = root / path
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
+
+
+def test_learning_path_preserves_detail_and_structures_lists():
+    architecture = ArchitectureModel("test", "application", "")
+    entries = [
+        {"type": "FastAPI Route", "symbol": "first", "file": "path,one.py"},
+        {"type": "Django View", "symbol": "second", "file": "path.py"},
+    ]
+    hotspots = [{"symbol": "workflow.a", "fan_out": 1}, {"symbol": "workflow.b", "fan_out": 2}]
+    steps = _learning_path(None, entries, hotspots, architecture)
+
+    assert steps[0]["detail"] == "Read `first` (path,one.py), `second` (path.py)."
+    assert steps[0]["detail_items"] == ["`first` (path,one.py)", "`second` (path.py)"]
+    assert steps[1]["detail"] == "Follow `workflow.a`, `workflow.b` into their local dependencies."
+    assert steps[1]["detail_items"] == ["`workflow.a`", "`workflow.b`"]
+    assert steps[1]["detail_suffix"] == " into their local dependencies."
+
+    single = _learning_path(None, entries[:1], [], architecture)
+    assert single[0] == {
+        "title": "Start at request entry points", "detail": "Read `first` (path,one.py).",
+    }
+    assert single[1]["detail"] == "Follow the resolved calls from an entry point into their local dependencies."
+    assert "detail_items" not in single[1]
 
 
 def test_framework_routes_and_resolved_calls_become_execution_flows(tmp_path):

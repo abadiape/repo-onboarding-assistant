@@ -408,6 +408,17 @@ def test_integrations_ignore_docs_optional_profiles_and_dev_dependencies(tmp_pat
     assert not any("MongoDB" in item or "MySQL" in item for item in architecture.data_stores)
 
 
+def test_magento_infers_mysql_compatible_store_with_configuration_caveat():
+    model = RepositoryModel(repository_name="shop", frameworks=["Magento"])
+
+    architecture = extract_architecture(model)
+
+    assert architecture.data_stores == [
+        "MySQL/MariaDB-compatible relational database "
+        "(Magento platform requirement; configured engine unverified)"
+    ]
+
+
 def test_qdrant_runtime_and_optional_evidence_are_distinct():
     model = RepositoryModel(
         repository_name="app",
