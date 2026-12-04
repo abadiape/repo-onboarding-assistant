@@ -35,6 +35,23 @@ def collect_symbols(
         if result.syntax_tree is not None:
             parsed.append((file.path, result))
 
+    typescript_classes: dict[str, list[Symbol]] = defaultdict(list)
+    for symbol in symbols:
+        if symbol.language == "TypeScript" and symbol.kind == "class":
+            typescript_classes[symbol.qualified_name.rsplit(".", 1)[-1]].append(symbol)
+    for relationship in relationships:
+        if (
+            relationship.framework_metadata.get("framework") != "nestjs"
+            or relationship.relationship_type not in {"DECLARES_CONTROLLER", "DECLARES_PROVIDER"}
+            or not relationship.target_id.startswith("unresolved:typescript:")
+        ):
+            continue
+        member_name = relationship.target_id.removeprefix("unresolved:typescript:")
+        matches = typescript_classes.get(member_name, [])
+        if len(matches) == 1:
+            relationship.target_id = matches[0].id
+            relationship.framework_metadata["resolution_status"] = "resolved"
+
     modules = [symbol for symbol in symbols if symbol.language == "Python" and symbol.kind == "module"]
     packages: dict[str, Symbol] = {}
     for module in modules:
@@ -128,4 +145,74 @@ def collect_symbols(
     relationships.extend(resolve_relationships(
         symbols, parsed, resolved_imports, framework_resolution, framework_dependencies, call_edges,
     ))
+    if framework_resolution is not None:
+        frameworks = framework_resolution.setdefault("frameworks", {})
+        detected = set(framework_resolution.get("detected_frameworks", []))
+        dependencies = framework_dependencies or set()
+        dependency_frameworks = set()
+        if "express" in dependencies:
+            dependency_frameworks.add("express")
+        if "nestjs" in dependencies or any(
+            dependency.startswith("@nestjs/") for dependency in dependencies
+        ):
+            dependency_frameworks.add("nestjs")
+        if isinstance(frameworks, dict):
+            for framework in dependency_frameworks:
+                frameworks.setdefault(framework, {
+                    "detected": True,
+                    "detection_signals": ["dependencies"],
+                    "relationship_count": 0,
+                    "unresolved_count": 0,
+                    "ambiguous_count": 0,
+                    "partial_count": 0,
+                    "diagnostic_warnings": [],
+                    "relationship_types": [],
+                    "resolver_ids": [],
+                })
+        detected.update(dependency_frameworks)
+
+        typescript_relationships = [
+            item for item in relationships
+            if item.framework_metadata.get("resolver_id") in {
+                "typescript-express-static-v1", "typescript-nestjs-decorator-v1",
+            }
+        ]
+        if typescript_relationships:
+            if isinstance(frameworks, dict):
+                by_framework: dict[str, list[Relationship]] = defaultdict(list)
+                for item in typescript_relationships:
+                    by_framework[str(item.framework_metadata["framework"])].append(item)
+                for framework, items in by_framework.items():
+                    previous = frameworks.get(framework, {})
+                    summary = dict(previous) if isinstance(previous, dict) else {}
+                    detection_signals = set(summary.get("detection_signals", []))
+                    detection_signals.update(
+                        f"{item.evidence[0].path}:{item.evidence[0].line}"
+                        for item in items if item.evidence
+                    )
+                    summary.update({
+                        "detected": True,
+                        "detection_signals": sorted(detection_signals),
+                        "relationship_count": len(items),
+                        "unresolved_count": sum(
+                            item.target_id.startswith("unresolved:")
+                            or item.framework_metadata.get("resolution_status") == "unresolved"
+                            for item in items
+                        ),
+                        "ambiguous_count": 0,
+                        "partial_count": sum(
+                            item.framework_metadata.get("resolution_status") == "partial"
+                            for item in items
+                        ),
+                        "diagnostic_warnings": [],
+                        "relationship_types": sorted({item.relationship_type for item in items}),
+                        "resolver_ids": sorted({
+                            str(item.framework_metadata["resolver_id"]) for item in items
+                        }),
+                    })
+                    frameworks[framework] = summary
+            detected.update(
+                str(item.framework_metadata["framework"]) for item in typescript_relationships
+            )
+        framework_resolution["detected_frameworks"] = sorted(detected)
     return symbols, relationships

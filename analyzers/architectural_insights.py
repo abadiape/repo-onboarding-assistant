@@ -200,6 +200,7 @@ def _entry_points(
         entry_type: str, symbol: Symbol | None, path: str, framework: str = "",
         evidence: str = "", *, route: str | None = None,
         http_methods: list[str] | None = None, route_syntax: str | None = None,
+        source_line: int | None = None, discovery_mechanism: str | None = None,
     ) -> None:
         key = (entry_type, symbol.id if symbol else path, route or "")
         if any(item["_key"] == key for item in entries):
@@ -220,6 +221,10 @@ def _entry_points(
             item["route_syntax"] = route_syntax
         if http_methods:
             item["http_methods"] = http_methods
+        if source_line is not None:
+            item["source_line"] = source_line
+        if discovery_mechanism:
+            item["discovery_mechanism"] = discovery_mechanism
         item["_key"] = key
         entries.append(item)
 
@@ -233,6 +238,36 @@ def _entry_points(
             route=fact.route_path,
             http_methods=list(fact.http_methods),
             route_syntax=str(metadata["route_syntax"]) if metadata.get("route_syntax") else None,
+            source_line=relation.evidence[0].line if relation.evidence else None,
+            discovery_mechanism=str(metadata["discovery_mechanism"])
+            if metadata.get("discovery_mechanism") else None,
+        )
+
+    structured_entries = {
+        "IS_CONTROLLER": "NestJS Controller",
+        "IS_MODULE": "NestJS Module",
+        "IS_PROVIDER": "NestJS Provider",
+        "BOOTSTRAPS_APPLICATION": "Application Entry Point",
+    }
+    for relation in model.relationships:
+        entry_type = structured_entries.get(relation.relationship_type)
+        if entry_type is None:
+            continue
+        symbol = (
+            symbols.get(relation.target_id)
+            if relation.relationship_type != "BOOTSTRAPS_APPLICATION"
+            else symbols.get(relation.source_id)
+        )
+        if symbol is None:
+            continue
+        evidence = relation.evidence[0] if relation.evidence else None
+        add(
+            entry_type, symbol, symbol.path,
+            str(relation.framework_metadata.get("framework", "")),
+            evidence.extract if evidence else relation.relationship_type,
+            source_line=evidence.line if evidence else None,
+            discovery_mechanism=str(relation.framework_metadata["discovery_mechanism"])
+            if relation.framework_metadata.get("discovery_mechanism") else None,
         )
 
     for candidate in _python_entry_candidates(model):

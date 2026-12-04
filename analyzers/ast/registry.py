@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from analyzers.ast.parser import Parser
 from analyzers.ast.python import PythonParser
+from analyzers.ast.typescript import TypeScriptParser
 
 
 class ParserRegistry:
@@ -23,4 +24,4 @@ class ParserRegistry:
         return self._parsers.get(Path(path).suffix.lower())
 
 
-DEFAULT_REGISTRY = ParserRegistry((PythonParser(),))
+DEFAULT_REGISTRY = ParserRegistry((PythonParser(), TypeScriptParser()))

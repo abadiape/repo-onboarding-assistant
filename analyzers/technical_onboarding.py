@@ -1,6 +1,7 @@
 """Evidence-linked technical onboarding topics for non-business repositories."""
 from __future__ import annotations
 
+from html import unescape
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,6 +71,117 @@ _TOPICS: dict[A, list[tuple[str, str]]] = {
 class TechnicalTopic:
     title: str
     evidence: list[str]
+    description: str = ""
+
+
+def _and_list(values: list[str]) -> str:
+    if len(values) < 2:
+        return "".join(values)
+    if len(values) == 2:
+        return f"{values[0]} and {values[1]}"
+    return f"{', '.join(values[:-1])}, and {values[-1]}"
+
+
+def _plain_document_excerpt(line: str) -> str:
+    line = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)]\s+)", "", line)
+    line = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", line)
+    line = re.sub(r"\[([^\]]+)\](?:\([^)]+\)|\[[^\]]*\])", r"\1", line)
+    line = re.sub(r"<[^>]+>", "", line)
+    line = re.sub(r"[*_`~]+", "", unescape(line))
+    return re.sub(r"\s+", " ", line).strip()
+
+
+def _nestjs_core_abstractions(model: RepositoryModel) -> TechnicalTopic | None:
+    relationships = [
+        item for item in model.relationships
+        if item.framework_metadata.get("framework") == "nestjs"
+    ]
+    modules = [item for item in relationships if item.relationship_type == "IS_MODULE"]
+    if not modules:
+        return None
+
+    symbols = {item.id: item for item in model.symbols}
+    descriptions: list[str] = []
+    evidence: list[str] = []
+    seen_evidence: set[str] = set()
+
+    def add_evidence(relationship) -> None:
+        for item in relationship.evidence:
+            reference = f"{item.path}:{item.line}"
+            if reference not in seen_evidence:
+                seen_evidence.add(reference)
+                evidence.append(reference)
+
+    for module_relation in modules:
+        module = symbols.get(module_relation.target_id)
+        if module is None:
+            continue
+        add_evidence(module_relation)
+        memberships = [
+            item for item in relationships
+            if item.source_id == module.id
+            and item.relationship_type in {"DECLARES_CONTROLLER", "DECLARES_PROVIDER"}
+        ]
+        controllers = [
+            item for item in memberships if item.relationship_type == "DECLARES_CONTROLLER"
+        ]
+        providers = [
+            item for item in memberships if item.relationship_type == "DECLARES_PROVIDER"
+        ]
+        groups = []
+        for label, relations in (("controller", controllers), ("provider", providers)):
+            names = sorted({
+                symbols[item.target_id].qualified_name.rsplit(".", 1)[-1]
+                if item.target_id in symbols
+                else str(item.framework_metadata.get("member_name", ""))
+                for item in relations
+            } - {""})
+            if names:
+                groups.append(f"{label}{'s' if len(names) != 1 else ''} {_and_list(names)}")
+                for item in relations:
+                    add_evidence(item)
+        module_name = module.qualified_name.rsplit(".", 1)[-1]
+        if groups:
+            descriptions.append(
+                f"NestJS module {module_name} declares {_and_list(groups)}."
+            )
+        else:
+            descriptions.append(f"NestJS module {module_name} organizes application components.")
+
+        for controller_relation in controllers:
+            controller = symbols.get(controller_relation.target_id)
+            controller_name = (
+                controller.qualified_name.rsplit(".", 1)[-1]
+                if controller else str(controller_relation.framework_metadata.get("member_name", ""))
+            )
+            controller_id = controller.qualified_name if controller else ""
+            routes = [
+                item for item in relationships
+                if item.relationship_type == "HANDLES_ROUTE"
+                and item.framework_metadata.get("controller") == controller_id
+            ]
+            declarations = []
+            for route in sorted(
+                routes,
+                key=lambda item: (
+                    item.evidence[0].path if item.evidence else "",
+                    item.evidence[0].line if item.evidence else 0,
+                ),
+            ):
+                methods = route.framework_metadata.get("http_methods", [])
+                method = ", ".join(str(value) for value in methods) or "HTTP"
+                path = route.framework_metadata.get("route")
+                declarations.append(f"{method} {path or 'path not inferred'}")
+                add_evidence(route)
+            declarations = list(dict.fromkeys(declarations))
+            if controller_name and declarations:
+                descriptions.append(
+                    f"Controller {controller_name} exposes {_and_list(declarations)}."
+                )
+
+    if not descriptions:
+        return None
+    return TechnicalTopic("Core Abstractions", evidence, " ".join(descriptions))
 
 
 def technical_topics(model: RepositoryModel, archetype: A) -> list[TechnicalTopic]:
@@ -92,13 +204,22 @@ def technical_topics(model: RepositoryModel, archetype: A) -> list[TechnicalTopi
     topics = []
     for title, pattern in _TOPICS.get(archetype, _TOPICS[A.UNKNOWN]):
         matches = [path for path in paths if re.search(pattern, Path(path).name, re.IGNORECASE)][:3]
+        description = ""
         for path, lines in documents:
             match = next((i for i, line in enumerate(lines, 1) if re.search(pattern, line, re.IGNORECASE)), None)
             if match:
-                matches.append(f"{path}:{match}")
+                reference = f"{path}:{match}"
+                matches.append(reference)
+                excerpt = _plain_document_excerpt(lines[match - 1])
+                if excerpt and len(excerpt) <= 240:
+                    description = f"{excerpt} ({reference})"
                 break
         if matches:
-            topics.append(TechnicalTopic(title, matches))
+            topics.append(TechnicalTopic(title, matches, description))
+    core_abstractions = _nestjs_core_abstractions(model)
+    if core_abstractions is not None:
+        topics = [item for item in topics if item.title != core_abstractions.title]
+        topics.insert(0, core_abstractions)
     return topics
 
 
