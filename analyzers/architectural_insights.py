@@ -524,7 +524,9 @@ def _learning_path(
             "detail": f"{prefix} {', '.join(items) or fallback}{suffix}",
         }
         if len(items) > 1:
-            step.update(detail_prefix=prefix, detail_items=items, detail_suffix=suffix)
+            step["detail_prefix"] = prefix
+            step["detail_items"] = items
+            step["detail_suffix"] = suffix
         steps.append(step)
 
     if archetype_kind == RepositoryArchetype.LIBRARY or archetype_kind == RepositoryArchetype.SDK:
