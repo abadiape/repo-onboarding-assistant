@@ -22,7 +22,12 @@ from analyzers.scan_files import (
     collect_repository_files,
     iter_project_files,
 )
-from analyzers.scan_io import ScanContext, read_json_cached, active_scan_context
+from analyzers.scan_io import (
+    DEFAULT_CACHE_BYTES,
+    ScanContext,
+    active_scan_context,
+    read_json_cached,
+)
 from analyzers.scan_onboarding import CI_CD_PATTERNS as CI_CD_PATTERNS
 from analyzers.scan_onboarding import IMPORTANT_FILENAMES as IMPORTANT_FILENAMES
 from analyzers.scan_onboarding import SETUP_GUIDE_FILENAMES as SETUP_GUIDE_FILENAMES
@@ -53,6 +58,8 @@ logger = logging.getLogger(__name__)
 def scan_repository(
     repo_path: str | Path,
     analyzers: Sequence[Analyzer] = DEFAULT_ANALYZERS,
+    *,
+    max_cache_bytes: int = DEFAULT_CACHE_BYTES,
 ) -> RepositoryModel:
     """Scan a repository directory and return its normalized model.
 
@@ -66,7 +73,9 @@ def scan_repository(
     if not root.is_dir():
         raise NotADirectoryError(f"Repository path is not a directory: {repo_path}")
 
-    context = ScanContext(root=root, max_cache_bytes=MAX_TOTAL_BYTES)
+    if max_cache_bytes < 0:
+        raise ValueError("max_cache_bytes must be non-negative")
+    context = ScanContext(root=root, max_cache_bytes=max_cache_bytes)
     with active_scan_context(context):
         return _scan_with_context(context, analyzers)
 

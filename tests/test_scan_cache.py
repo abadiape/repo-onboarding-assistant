@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from analyzers import scan_io
 from analyzers.repository_scan import scan_repository
 from skills.onboarding_skill import run_onboarding
 
@@ -30,13 +31,13 @@ def _make_repo(root: Path) -> None:
 def test_manifests_are_read_at_most_once(tmp_path, monkeypatch):
     _make_repo(tmp_path)
     reads: Counter[Path] = Counter()
-    original = Path.read_text
+    original = scan_io.safe_read_bytes
 
-    def counting(self: Path, *args: Any, **kwargs: Any) -> str:
-        reads[self] += 1
-        return original(self, *args, **kwargs)
+    def counting(path: Path, limit: int) -> bytes | None:
+        reads[path] += 1
+        return original(path, limit)
 
-    monkeypatch.setattr(Path, "read_text", counting)
+    monkeypatch.setattr(scan_io, "safe_read_bytes", counting)
     scan_repository(tmp_path)
 
     manifests = {

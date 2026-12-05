@@ -81,7 +81,7 @@ indicate declared or locked packages, not necessarily installed packages.
 | --- | --- |
 | `skills/onboarding_skill.py` | CLI and orchestration. `run_onboarding` chains `scan_phase` (repository to model), `analyze_phase` (returns an `AnalysisResult` NamedTuple), `render_phase` (artifacts built in memory) and `write_phase` (writes files and returns the registry). |
 | `analyzers/safe_io.py` | Guarded file access: `safe_join` rejects absolute paths, `..` segments, symlinked components and paths outside the root; `safe_read_bytes`/`safe_read_text` cap size and return `None` on failure. |
-| `analyzers/scan_io.py` | `ScanContext` (per-scan text cache and file index, optional `max_cache_bytes`), the `ContextVar`-backed `active_scan_context`, and `read_text_cached`/`read_json_cached`, so each manifest is read once per scan. |
+| `analyzers/scan_io.py` | `ScanContext` (per-scan bounded content cache and file index, default 50 MiB), the `ContextVar`-backed `active_scan_context`, and `read_text_cached`/`read_json_cached`, which share cached reads when stored content satisfies a later request. |
 | `analyzers/repository_scan.py` | `scan_repository`; enforces the `MAX_FILES`/`MAX_TOTAL_BYTES` budget and records a warning instead of failing. |
 | `analyzers/constants.py` | Ignored directories and areas, read limits, and list caps shared across analyzers. |
 | `artifacts/labels.py` | `framework_label` and `relationship_label` shared by the dashboard and Knowledge Hub. |
@@ -119,10 +119,14 @@ pip install -r requirements.txt
 python -m skills.onboarding_skill /path/to/repository
 python -m skills.onboarding_skill /path/to/repository --output-dir ./my-output
 python -m skills.onboarding_skill /path/to/repository --module-graph packages/my-package
+python -m skills.onboarding_skill /path/to/repository --minimal
+python -m skills.onboarding_skill /path/to/repository --max-cache-mb 50
 ```
 
 Run these commands from the repository root. Use `--quiet` to suppress progress
-output or `--verbose` for debug diagnostics on stderr.
+output or `--verbose` for debug diagnostics on stderr. The scan text cache is
+limited to 50 MiB by default; `--max-cache-mb` changes that per-scan limit.
+Evicted cache entries are logged at debug level.
 
 To check that two runs produced the same artifacts, ignore the timestamp in
 `manifest.json`:
@@ -137,6 +141,25 @@ equally named directories or expect path differences.
 The optional `--module-graph` argument must match an area in the architecture
 map and produces `module_graph.mmd`. Overview and subsystem diagrams are capped
 at 15 nodes; the architecture map and dashboard retain the full area list.
+
+`--minimal` writes only `summary.md`, `architecture_map.json`, `domain_map.json`,
+`knowledge_hub.json`, `knowledge_hub.html`, and `manifest.json`. On this
+repository, those six files were 2.42 MB (about 604,500 estimated tokens),
+compared with 10.31 MB (about 2,578,000 estimated tokens) for the default 46
+files. Minimal artifact estimates:
+
+| File | Estimated tokens |
+|---|---:|
+| `summary.md` | 656 |
+| `architecture_map.json` | 9,503 |
+| `domain_map.json` | 1,232 |
+| `knowledge_hub.json` | 488,552 |
+| `knowledge_hub.html` | 104,203 |
+| `manifest.json` | 353 |
+
+These rough estimates divide UTF-8 bytes by four; actual token counts depend on
+the model tokenizer and analyzed repository. When reusing an output directory,
+minimal mode removes stale generated artifacts from prior full runs.
 
 Start with `knowledge_hub.html`. It is generated from `knowledge_hub.json`
 and opens offline without a server. It includes business and architecture
