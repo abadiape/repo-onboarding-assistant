@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Architecture Map",
+  "type": "object",
+  "required": [
+    "system_name",
+    "system_type",
+    "description",
+    "components",
+    "subsystems",
+    "layers",
+    "relationships",
+    "entry_points",
+    "execution_flows"
+  ],
+  "properties": {
+    "system_name": { "type": "string" },
+    "system_type": { "type": "string" },
+    "description": { "type": "string" },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "type", "description", "responsibilities"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "type": { "type": "string" },
+          "description": { "type": "string" },
+          "responsibilities": { "type": "array", "items": { "type": "string" } },
+          "confidence": { "type": "number" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "subsystems": { "type": "array", "items": { "type": "object" } },
+    "layers": { "type": "array", "items": { "type": "object" } },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source", "target", "type", "confidence"],
+        "properties": {
+          "source": { "type": "string" },
+          "target": { "type": "string" },
+          "type": { "type": "string" },
+          "confidence": { "type": "number" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "entry_points": { "type": "array" },
+    "execution_flows": { "type": "array", "items": { "type": "object" } }
+  },
+  "additionalProperties": true
+}

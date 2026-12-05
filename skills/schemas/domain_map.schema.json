@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Domain Map",
+  "type": "object",
+  "required": [
+    "repository_name",
+    "repository_archetype",
+    "domains",
+    "capabilities",
+    "integrations",
+    "custom_modules",
+    "onboarding_priorities",
+    "deferred_areas",
+    "business_insights"
+  ],
+  "properties": {
+    "repository_name": { "type": "string" },
+    "repository_archetype": { "type": "object" },
+    "domains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "priority"],
+        "properties": {
+          "name": { "type": "string" },
+          "priority": { "type": "string" },
+          "responsibilities": { "type": "array", "items": { "type": "string" } },
+          "modules": { "type": "array", "items": { "type": "string" } },
+          "evidence": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": true
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "priority"],
+        "properties": {
+          "name": { "type": "string" },
+          "priority": { "type": "string" },
+          "domains": { "type": "array", "items": { "type": "string" } },
+          "modules": { "type": "array", "items": { "type": "string" } },
+          "evidence": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": true
+      }
+    },
+    "integrations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "priority"],
+        "properties": {
+          "name": { "type": "string" },
+          "priority": { "type": "string" },
+          "domains": { "type": "array", "items": { "type": "string" } },
+          "ownership_boundary": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "custom_modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "path", "kind"],
+        "properties": {
+          "name": { "type": "string" },
+          "path": { "type": "string" },
+          "kind": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "onboarding_priorities": { "type": "array", "items": { "type": "object" } },
+    "deferred_areas": { "type": "array", "items": { "type": "string" } },
+    "business_insights": { "type": "object" }
+  },
+  "additionalProperties": true
+}
