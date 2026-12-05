@@ -170,21 +170,24 @@ def discover_relationships(
             continue
         if relationship.relationship_type == "DEPENDS_ON_PROVIDER" and relationship.framework_metadata.get("framework") != "fastapi":
             continue
-        source = symbols_by_id.get(relationship.source_id)
-        target = symbols_by_id.get(relationship.target_id)
-        if not source or not target or source.path not in source_paths or target.path not in source_paths:
+        source_symbol = symbols_by_id.get(relationship.source_id)
+        target_symbol = symbols_by_id.get(relationship.target_id)
+        if (
+            not source_symbol or not target_symbol
+            or source_symbol.path not in source_paths or target_symbol.path not in source_paths
+        ):
             continue
-        if set(normalized_parts(source.path)) & (IGNORED_AREAS | IGNORED_CONTEXT_AREAS):
+        if set(normalized_parts(source_symbol.path)) & (IGNORED_AREAS | IGNORED_CONTEXT_AREAS):
             continue
-        if set(normalized_parts(target.path)) & (IGNORED_AREAS | IGNORED_CONTEXT_AREAS):
+        if set(normalized_parts(target_symbol.path)) & (IGNORED_AREAS | IGNORED_CONTEXT_AREAS):
             continue
-        owner = source_owner(source.path, components)
-        target_owner = source_owner(target.path, components)
+        owner = source_owner(source_symbol.path, components)
+        target_owner = source_owner(target_symbol.path, components)
         if owner and target_owner:
             for evidence in relationship.evidence:
                 _add_relationship(
                     found, owner, target_owner, ast_types[relationship.relationship_type], relationship.confidence,
-                    f"{evidence.path}:{evidence.line} (AST {relationship.relationship_type.lower().removesuffix('s')} {target.qualified_name})",
+                    f"{evidence.path}:{evidence.line} (AST {relationship.relationship_type.lower().removesuffix('s')} {target_symbol.qualified_name})",
                     "Static AST relationship between local component symbols; not runtime execution.",
                 )
     for path, content in files.items():
@@ -333,16 +336,16 @@ def discover_relationships(
                         if target_match.start() <= source_match.end():
                             continue
                         relation_text = sentence[source_match.end():target_match.start()].lower()
-                        relation_type = next(
+                        matched_relation_type = next(
                             (relation for verb, relation in _RELATION_WORDS.items() if re.search(rf"\b{verb}\b", relation_text)),
                             None,
                         )
-                        if relation_type:
+                        if matched_relation_type:
                             _add_relationship(
                                 found,
                                 source,
                                 target,
-                                relation_type,
+                                matched_relation_type,
                                 0.82,
                                 f"{path}:{line_number} (documented relationship)",
                                 "Explicit relationship described in repository documentation/configuration.",

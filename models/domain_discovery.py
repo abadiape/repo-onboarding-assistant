@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 
 @dataclass
@@ -49,5 +50,5 @@ class DomainDiscovery:
     onboarding_priorities: list[dict[str, str]] = field(default_factory=list)
     deferred_areas: list[str] = field(default_factory=list)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)

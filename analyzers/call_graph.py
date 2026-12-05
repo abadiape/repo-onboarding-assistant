@@ -151,9 +151,10 @@ class CallGraphIndex:
             current, depth = queue.popleft()
             if current == target_symbol:
                 path = []
-                while current is not None:
-                    path.append(current)
-                    current = parents[current]
+                path_current: str | None = current
+                while path_current is not None:
+                    path.append(path_current)
+                    path_current = parents[path_current]
                 return path[::-1]
             if max_depth is not None and depth >= max_depth:
                 continue

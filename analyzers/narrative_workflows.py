@@ -1,7 +1,7 @@
 """Narrative workflows."""
 from __future__ import annotations
 
-from analyzers.constants import TOP_K
+from analyzers.constants import TOP_K, TOP_K_SMALL
 from models.business_insights import BusinessInsights, DomainImpact
 from models.business_narrative import DomainInteraction, NarrativeWorkflow
 
@@ -35,16 +35,16 @@ def _business_flow(
     capabilities_by_domain: dict[str, list[str]] = {}
     modules_by_domain: dict[str, list[str]] = {}
     for capability in insights.capabilities:
-        for domain in capability.domains:
-            capabilities_by_domain.setdefault(domain, []).append(capability.name)
-            modules_by_domain.setdefault(domain, []).extend(capability.modules)
+        for domain_name in capability.domains:
+            capabilities_by_domain.setdefault(domain_name, []).append(capability.name)
+            modules_by_domain.setdefault(domain_name, []).extend(capability.modules)
 
     phrases = []
     for name in flow_domains:
         domain = domains_by_name.get(name)
         modules = list(dict.fromkeys(
             (domain.modules if domain else []) + modules_by_domain.get(name, [])
-        ))[:3]
+        ))[:TOP_K_SMALL]
         module_detail = (
             " through customizations such as "
             + ", ".join(f"`{module}`" for module in modules)
@@ -118,7 +118,7 @@ def _first_week_plan(
             "business purpose, and inferred value flow with a maintainer."),
         )
     ]
-    for index, domain in enumerate(domains[:3], start=2):
+    for index, domain in enumerate(domains[:TOP_K_SMALL], start=2):
         starting_point = (
             f"Start with `{domain.starting_module}`. "
             if domain.starting_module else

@@ -213,36 +213,42 @@ def collect_symbols(
     modules = [symbol for symbol in symbols if symbol.language == "Python" and symbol.kind == "module"]
     packages: dict[str, Symbol] = {}
     for module in modules:
-        parent = Path(module.path).parent
-        if Path(module.path).name == "__init__.py" and parent != Path("."):
+        parent_dir = Path(module.path).parent
+        if Path(module.path).name == "__init__.py" and parent_dir != Path("."):
             package = Symbol(
-                id=f"python:package:{parent.as_posix()}",
+                id=f"python:package:{parent_dir.as_posix()}",
                 qualified_name=module.qualified_name, kind="package", language="Python",
                 path=module.path, start_line=module.start_line, end_line=module.end_line,
-                parent_symbol_id=None, visibility="private" if parent.name.startswith("_") else "public",
+                parent_symbol_id=None,
+                visibility="private" if parent_dir.name.startswith("_") else "public",
                 evidence=module.evidence[:],
             )
-            packages[parent.as_posix()] = package
+            packages[parent_dir.as_posix()] = package
     for package in packages.values():
         parent_path = Path(package.path).parent.parent.as_posix()
-        parent = packages.get(parent_path)
-        if parent:
-            package.parent_symbol_id = parent.id
-            relationships.append(Relationship(parent.id, package.id, "CONTAINS", 1.0, True, package.evidence[:]))
+        parent_package = packages.get(parent_path)
+        if parent_package:
+            package.parent_symbol_id = parent_package.id
+            relationships.append(Relationship(
+                parent_package.id, package.id, "CONTAINS", 1.0, True, package.evidence[:]
+            ))
     for module in modules:
-        package = packages.get(Path(module.path).parent.as_posix())
-        if package:
-            module.parent_symbol_id = package.id
-            relationships.append(Relationship(package.id, module.id, "CONTAINS", 1.0, True, module.evidence[:]))
+        module_package = packages.get(Path(module.path).parent.as_posix())
+        if module_package:
+            module.parent_symbol_id = module_package.id
+            relationships.append(Relationship(
+                module_package.id, module.id, "CONTAINS", 1.0, True, module.evidence[:]
+            ))
     symbols.extend(packages.values())
 
     by_id = {symbol.id: symbol for symbol in symbols}
     by_name: dict[str, list[Symbol]] = defaultdict(list)
     by_suffix: dict[str, list[Symbol]] = defaultdict(list)
     for symbol in symbols:
-        parent = by_id.get(symbol.parent_symbol_id or "")
+        parent_symbol = by_id.get(symbol.parent_symbol_id or "")
         if symbol.language == "Python" and (
-            symbol.kind == "module" or (parent is not None and parent.kind == "module")
+            symbol.kind == "module"
+            or (parent_symbol is not None and parent_symbol.kind == "module")
         ):
             by_name[symbol.qualified_name].append(symbol)
             parts = symbol.qualified_name.split(".")
@@ -306,7 +312,9 @@ def collect_symbols(
     _resolve_javascript_express_relations(root, symbols, relationships)
     if framework_resolution is not None:
         frameworks = framework_resolution.setdefault("frameworks", {})
-        detected = set(framework_resolution.get("detected_frameworks", []))
+        detected_frameworks = framework_resolution.get("detected_frameworks", [])
+        assert isinstance(detected_frameworks, list)
+        detected = set(detected_frameworks)
         dependencies = framework_dependencies or set()
         dependency_frameworks = set()
         if "express" in dependencies:
@@ -340,8 +348,8 @@ def collect_symbols(
         if typescript_relationships:
             if isinstance(frameworks, dict):
                 by_framework: dict[str, list[Relationship]] = defaultdict(list)
-                for item in typescript_relationships:
-                    by_framework[str(item.framework_metadata["framework"])].append(item)
+                for relationship in typescript_relationships:
+                    by_framework[str(relationship.framework_metadata["framework"])].append(relationship)
                 for framework, items in by_framework.items():
                     previous = frameworks.get(framework, {})
                     summary = dict(previous) if isinstance(previous, dict) else {}

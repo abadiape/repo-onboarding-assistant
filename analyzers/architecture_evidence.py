@@ -98,23 +98,23 @@ def read_model_sources(model: RepositoryModel) -> str:
     if not model.root_path:
         return ""
     root = Path(model.root_path).resolve()
-    selected = []
+    selected: list[str] = []
     for file in model.files:
-        relative = Path(file.path)
-        name = relative.name.lower()
+        relative_path = Path(file.path)
+        name = relative_path.name.lower()
         parts = normalized_parts(file.path)
         if set(parts) & IGNORED_CONTEXT_AREAS:
             continue
-        is_document = relative.suffix.lower() in DOC_EXTENSIONS and (
+        is_document = relative_path.suffix.lower() in DOC_EXTENSIONS and (
             name.startswith("readme") or "architecture" in name or "design" in name or "docs" in parts
         )
         if (
-            (is_document or is_config_file(relative, file.kind) or file.kind in {"ci", "docker"})
-            and not relative.is_absolute()
-            and ".." not in relative.parts
+            (is_document or is_config_file(relative_path, file.kind) or file.kind in {"ci", "docker"})
+            and not relative_path.is_absolute()
+            and ".." not in relative_path.parts
         ):
-            selected.append(relative.as_posix())
-    texts = []
+            selected.append(relative_path.as_posix())
+    texts: list[str] = []
     for relative in sorted(set(selected))[:EVIDENCE_MAX_FILES]:
         path = safe_join(root, relative)
         if path is None:
@@ -134,21 +134,21 @@ def read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
     root = Path(model.root_path).resolve()
     selected: list[str] = []
     for file in model.files:
-        relative = Path(file.path)
-        if relative.is_absolute() or ".." in relative.parts:
+        relative_path = Path(file.path)
+        if relative_path.is_absolute() or ".." in relative_path.parts:
             continue
         parts = normalized_parts(file.path)
         if set(parts) & IGNORED_CONTEXT_AREAS:
             continue
         if file.kind == "source" and not set(parts) & IGNORED_AREAS:
-            selected.append(relative.as_posix())
+            selected.append(relative_path.as_posix())
             continue
-        name = relative.name.lower()
-        is_document = relative.suffix.lower() in DOC_EXTENSIONS and (
+        name = relative_path.name.lower()
+        is_document = relative_path.suffix.lower() in DOC_EXTENSIONS and (
             name.startswith("readme") or "architecture" in name or "design" in name or "docs" in parts
         )
-        if is_document or is_config_file(relative, file.kind) or file.kind in {"ci", "docker"}:
-            selected.append(relative.as_posix())
+        if is_document or is_config_file(relative_path, file.kind) or file.kind in {"ci", "docker"}:
+            selected.append(relative_path.as_posix())
 
     selected_paths = set(selected)
     kinds = {file.path: file.kind for file in model.files}
@@ -169,9 +169,9 @@ def read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
         if Path(path).suffix.lower() in DOC_EXTENSIONS
     )
     priority = list(dict.fromkeys([*priority, *public[:TOP_K_WIDE], *documentation[:TOP_K_MEDIUM]]))
-    remaining = set(selected) - set(priority)
+    remaining_paths = set(selected) - set(priority)
     groups: dict[str, list[str]] = {}
-    for path in sorted(remaining):
+    for path in sorted(remaining_paths):
         groups.setdefault(str(Path(path).parent), []).append(path)
     ordered = priority[:]
     while groups:
@@ -186,12 +186,16 @@ def read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
     for index, relative in enumerate(candidates):
         if total_bytes >= SOURCE_SCAN_TOTAL_BYTES:
             break
-        remaining = SOURCE_SCAN_TOTAL_BYTES - total_bytes
-        limit = min(SOURCE_SCAN_FILE_BYTES, remaining, max(1024, remaining // (len(candidates) - index)))
-        path = safe_join(root, relative)
-        if path is None:
+        remaining_bytes = SOURCE_SCAN_TOTAL_BYTES - total_bytes
+        read_path = safe_join(root, relative)
+        if read_path is None:
             continue
-        data = safe_read_bytes(path, limit)
+        read_limit = min(
+            SOURCE_SCAN_FILE_BYTES,
+            remaining_bytes,
+            max(1024, remaining_bytes // (len(candidates) - index)),
+        )
+        data = safe_read_bytes(read_path, read_limit)
         if data is None:
             continue
         contents[relative] = data.decode("utf-8", errors="replace")

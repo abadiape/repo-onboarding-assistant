@@ -20,8 +20,8 @@ def module_name(path: str) -> str:
 
 
 class PythonParser:
-    language = "Python"
-    extensions = (".py",)
+    language: str = "Python"
+    extensions: tuple[str, ...] = (".py",)
 
     def parse(self, root: Path, path: str) -> ParseResult:
         result = ParseResult()
@@ -54,8 +54,11 @@ class PythonParser:
                 self.parent = module
 
             def evidence(self, node: ast.AST) -> Evidence:
-                line = node.lineno
-                return Evidence(path, line, node.col_offset, lines[line - 1], "python-ast")
+                assert isinstance(node, (ast.expr, ast.stmt))
+                line = getattr(node, "lineno", None)
+                column = getattr(node, "col_offset", None)
+                assert isinstance(line, int) and isinstance(column, int)
+                return Evidence(path, line, column, lines[line - 1], "python-ast")
 
             def declaration(self, node: ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef) -> None:
                 kind = "class" if isinstance(node, ast.ClassDef) else (

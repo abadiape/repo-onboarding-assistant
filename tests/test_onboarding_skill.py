@@ -7,10 +7,38 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from skills.onboarding_skill import run_onboarding
+from skills.onboarding_skill import (
+    analyze_phase,
+    render_phase,
+    run_onboarding,
+    scan_phase,
+    write_phase,
+)
+
+
+def test_registry_covers_outputs(tmp_path):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "README.md").write_text("# Example\n", encoding="utf-8")
+
+    model = scan_phase(repo)
+    rendered = render_phase(model, analyze_phase(model))
+    registry = write_phase(tmp_path / "out", rendered)
+
+    rendered_names = sorted(rendered)
+    registered_names = sorted(artifact.name for artifact in registry.list_artifacts())
+    assert rendered_names == registered_names
+    assert all((tmp_path / "out" / name).is_file() for name in rendered_names)
+    declared_outputs = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "skills" / "skill.yaml").read_text(
+            encoding="utf-8"
+        )
+    )["outputs"]
+    assert sorted(declared_outputs) == sorted([*rendered_names, "module_graph.mmd"])
 
 
 @pytest.mark.parametrize(
@@ -345,7 +373,7 @@ def test_cli_entrypoint_after_reorganization(tmp_path, module):
     ]
 
     completed = subprocess.run(
-        [sys.executable, *entrypoint, str(repo), "--output-dir", str(out)],
+        [sys.executable, *entrypoint, str(repo), "-o", str(out)],
         cwd=root if module else tmp_path,
         env={**os.environ, "PYTHONPATH": str(root)},
         capture_output=True,

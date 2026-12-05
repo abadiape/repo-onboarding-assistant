@@ -87,6 +87,28 @@ indicate declared or locked packages, not necessarily installed packages.
 | `artifacts/labels.py` | `framework_label` and `relationship_label` shared by the dashboard and Knowledge Hub. |
 | `artifacts/escaping.py` | `escape_html` and `inline_code` used by the renderers. |
 
+Generated output files (with `module_graph.mmd` produced only when
+`--module-graph` is supplied):
+
+`summary.md`, `learning_path.md`, `repository_map.json`,
+`repository_knowledge.json`, `repository_symbols.json`, `call_graph.json`,
+`call_graph_analysis.json`, `resolution_gap_report.json`,
+`model_relationships.json`, `architecture_summary.md`,
+`architecture_map.json`, `entry_points.json`, `architectural_hotspots.json`,
+`execution_flows.json`, `architectural_flows.json`,
+`architectural_capabilities.json`, `architectural_workflows.json`,
+`architectural_findings.json`, `onboarding_narrative.json`,
+`onboarding_experience.json`, `repository_overview.md`,
+`repository_overview.json`, `recommended_files.json`, `ignore_for_now.json`,
+`call_flow_report.md`, `business_domains.md`, `business_capabilities.md`,
+`onboarding_priorities.md`, `domain_map.json`, `executive_summary.md`,
+`critical_modules.md`, `first_week_onboarding.md`, `business_insights.md`,
+`business_story.md`, `critical_workflows.md`, `first_week_story.md`,
+`repository_story.md`, `business_risk_story.md`, `first_day_briefing.md`,
+`system_overview.mmd`, `execution_flow.mmd`, `subsystem_map.mmd`,
+`module_graph.mmd`, `dashboard.html`, `knowledge_hub.json`,
+`knowledge_hub.html`, and `manifest.json`.
+
 Isolation: every `scan_repository` call creates its own `ScanContext`, so
 consecutive or concurrent scans of different roots never share cached text.
 

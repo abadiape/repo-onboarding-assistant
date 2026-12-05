@@ -157,7 +157,7 @@ def generate_onboarding_narrative(
     }
     components = rank_candidates(_component_candidates(inventory))[:TOP_K_MEDIUM]
     # Present different kinds of evidence before filling the remaining slots by score.
-    starts = []
+    starts: list[RankedInsight] = []
     for kind in ("workflow", "capability", "finding"):
         existing_names = {item.name.casefold() for item in starts}
         choice = next((item for item in by_type[kind] if item.name.casefold() not in existing_names), None)
@@ -173,7 +173,7 @@ def generate_onboarding_narrative(
                 starts.append(item)
             if len(starts) == 3:
                 break
-    stages = []
+    stages: list[LearningStage] = []
     stage_templates = (
         ("Understand the repository", "Start with the broad purpose and foundational concepts."),
         ("Explore the architecture", "Follow the relationships and analysis behind the system."),

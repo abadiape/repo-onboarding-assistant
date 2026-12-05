@@ -171,7 +171,7 @@ def render_onboarding_priorities_markdown(
             "",
         ]
     if discovery.deferred_areas:
-        deferred_roots = []
+        deferred_roots: list[str] = []
         boundary_names = {
             "vendor", "node_modules", "generated", "cache", "caches", "tmp",
             "temp", "dist", "build",

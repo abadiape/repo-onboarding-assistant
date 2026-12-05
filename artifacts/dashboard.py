@@ -102,6 +102,7 @@ def _render_markdown(markdown: str) -> str:
                 rendered.append(f"<{expected_tag}>")
                 list_tag = expected_tag
             item = unordered or ordered
+            assert item is not None
             value = item.group(1)
             if " Evidence:" in value:
                 description, evidence = value.split(" Evidence:", 1)

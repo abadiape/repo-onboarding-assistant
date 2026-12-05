@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from models.domain_discovery import BusinessCapability
 
@@ -45,5 +46,5 @@ class BusinessInsights:
     learning_plan: list[dict[str, str]] = field(default_factory=list)
     technical_topics: list[dict[str, object]] = field(default_factory=list)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)

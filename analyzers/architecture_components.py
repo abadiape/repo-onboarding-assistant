@@ -11,7 +11,7 @@ from analyzers.architecture_concepts import (
     concept_for_module,
     framework_key,
 )
-from analyzers.constants import IGNORED_AREAS
+from analyzers.constants import IGNORED_AREAS, TOP_K_SMALL
 from analyzers.architecture_evidence import (
     normalized_parts,
     public_imports,
@@ -108,7 +108,7 @@ def discover_components(
                 evidence.setdefault(name, set()).add(target)
 
     if not evidence and model.entry_points:
-        evidence["Application Entry Point"] = set(model.entry_points[:3])
+        evidence["Application Entry Point"] = set(model.entry_points[:TOP_K_SMALL])
         definitions["Application Entry Point"] = (
             "entry_point", "Application", "Starts or exposes the application.", "entry"
         )

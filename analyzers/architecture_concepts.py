@@ -157,6 +157,8 @@ def concept_for(
             "Models": ("Models", "domain", "Domain", "Represents application entities and domain data."),
             "Middleware": ("Middleware", "request_pipeline", "Application", "Applies cross-cutting behavior during request processing."),
         }
+        if name is None:
+            return None
         return laravel_concepts.get(name)
     if framework == "nestjs":
         if folder in {"controllers", "providers", "modules", "guards", "interceptors"}:

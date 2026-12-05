@@ -56,10 +56,10 @@ def render_repository_story_markdown(narrative: BusinessNarrative) -> str:
     lines += ["", "## What Appears Most Customized", ""]
     if narrative.customized_domains:
         for domain in narrative.customized_domains:
-            modules = ", ".join(f"`{name}`" for name in domain.modules[:6])
+            module_list = ", ".join(f"`{name}`" for name in domain.modules[:6])
             lines.append(
                 f"- **{domain.name}** has {len(domain.modules)} matched project modules: "
-                f"{modules}. These matches suggest where to "
+                f"{module_list}. These matches suggest where to "
                 "start reading; they do not measure code volume or runtime traffic."
             )
     else:
@@ -71,8 +71,8 @@ def render_repository_story_markdown(narrative: BusinessNarrative) -> str:
         domains_by_name = {domain.name: domain for domain in narrative.primary_domains}
         flow_steps = []
         for name in narrative.core_flow_domains:
-            domain = domains_by_name.get(name)
-            modules = domain.modules[:2] if domain else []
+            domain_impact = domains_by_name.get(name)
+            modules = domain_impact.modules[:2] if domain_impact else []
             flow_steps.append(
                 f"{name} ({', '.join(modules)})" if modules else name
             )
@@ -128,11 +128,11 @@ def render_repository_story_markdown(narrative: BusinessNarrative) -> str:
     ]
     if critical_domains:
         for domain in critical_domains:
-            modules = ", ".join(f"`{name}`" for name in domain.modules[:4])
+            module_detail = ", ".join(f"`{name}`" for name in domain.modules[:4])
             lines.append(
                 f"- **{domain.name}** is rated {domain.business_impact} by the "
                 "onboarding heuristic"
-                + (f" and is associated with {modules}." if modules else ".")
+                + (f" and is associated with {module_detail}." if module_detail else ".")
                 + f" {domain.rationale}"
             )
     else:

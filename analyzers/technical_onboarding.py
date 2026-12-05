@@ -10,6 +10,7 @@ from analyzers.constants import (
     ONBOARDING_DOCS_LIMIT,
     TECHNICAL_DOC_BYTES,
     TECHNICAL_EVIDENCE_BYTES,
+    TOP_K_SMALL,
 )
 from analyzers.repository_relevance import classify_path, relevant_model
 from analyzers.route_facts import iter_route_facts
@@ -169,6 +170,7 @@ def _nestjs_core_abstractions(model: RepositoryModel) -> TechnicalTopic | None:
                 ),
             ):
                 methods = route.framework_metadata.get("http_methods", [])
+                assert isinstance(methods, list)
                 method = ", ".join(str(value) for value in methods) or "HTTP"
                 path = route.framework_metadata.get("route")
                 declarations.append(f"{method} {path or 'path not inferred'}")
@@ -203,7 +205,7 @@ def technical_topics(model: RepositoryModel, archetype: A) -> list[TechnicalTopi
             documents.append((path, content.decode("utf-8", errors="replace").splitlines()))
     topics = []
     for title, pattern in _TOPICS.get(archetype, _TOPICS[A.UNKNOWN]):
-        matches = [path for path in paths if re.search(pattern, Path(path).name, re.IGNORECASE)][:3]
+        matches = [path for path in paths if re.search(pattern, Path(path).name, re.IGNORECASE)][:TOP_K_SMALL]
         description = ""
         for path, lines in documents:
             match = next((i for i, line in enumerate(lines, 1) if re.search(pattern, line, re.IGNORECASE)), None)
@@ -328,7 +330,7 @@ def technical_plan(
                 ),
             })
             seen_paths.add(handler.path)
-            paths = local_import_paths(model, handler.path, source_paths)[:3]
+            paths = local_import_paths(model, handler.path, source_paths)[:TOP_K_SMALL]
             if paths:
                 plan.append({
                     "title": "Inspect local dependencies",

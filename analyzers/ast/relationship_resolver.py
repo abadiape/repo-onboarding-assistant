@@ -85,12 +85,12 @@ class Context:
                     for default in (*arguments.defaults, *arguments.kw_defaults):
                         if default is not None:
                             self.visit(default)
-                    for argument in (
+                    for optional_argument in (
                         *arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs,
                         arguments.vararg, arguments.kwarg,
                     ):
-                        if argument is not None and argument.annotation is not None:
-                            self.visit(argument.annotation)
+                        if optional_argument is not None and optional_argument.annotation is not None:
+                            self.visit(optional_argument.annotation)
                     if node.returns is not None:
                         self.visit(node.returns)
                 previous = self.current
@@ -98,9 +98,9 @@ class Context:
                 if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
                         context.bindings[self.current][arg.arg].add("")
-                    for arg in (node.args.vararg, node.args.kwarg):
-                        if arg:
-                            context.bindings[self.current][arg.arg].add("")
+                    for optional_arg in (node.args.vararg, node.args.kwarg):
+                        if optional_arg:
+                            context.bindings[self.current][optional_arg.arg].add("")
                 for child in node.body:
                     self.visit(child)
                 self.current = previous
@@ -117,9 +117,9 @@ class Context:
             def visit_Lambda(self, node: ast.Lambda) -> None:
                 for arg in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
                     context.bindings[self.current][arg.arg].add("")
-                for arg in (node.args.vararg, node.args.kwarg):
-                    if arg:
-                        context.bindings[self.current][arg.arg].add("")
+                for optional_arg in (node.args.vararg, node.args.kwarg):
+                    if optional_arg:
+                        context.bindings[self.current][optional_arg.arg].add("")
                 self.generic_visit(node)
 
         Index().visit(self.tree)
@@ -217,6 +217,8 @@ class DecoratorResolver:
         result = []
         for context in contexts:
             for node, symbol in context.declarations.items():
+                if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
                 for decorator in node.decorator_list:
                     target = (
                         f"unresolved:python:{ast.unparse(decorator)}"
@@ -254,7 +256,10 @@ class ExportResolver:
                         ):
                             unknown = True
                         else:
-                            explicit = {item.value for item in value.elts}
+                            explicit = {
+                                item.value for item in value.elts
+                                if isinstance(item, ast.Constant) and isinstance(item.value, str)
+                            }
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and (
                     isinstance(node.func.value, ast.Name) and node.func.value.id == "__all__"
                 ):
@@ -291,7 +296,7 @@ class ExportResolver:
 
 class TestResolver:
     def resolve(self, contexts: list[Context]) -> list[Relationship]:
-        result = []
+        result: list[Relationship] = []
         if not contexts:
             return result
         symbols = contexts[0].by_id
@@ -322,6 +327,8 @@ class TestResolver:
                                   "python-test-filename")],
                     ))
             for node, symbol in context.declarations.items():
+                if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
                 name = node.name
                 lowered = name.lower()
                 if not (name.startswith(("test_", "Test")) or name.endswith("Test")):

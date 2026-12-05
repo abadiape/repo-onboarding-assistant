@@ -119,7 +119,8 @@ def external_facts(model: RepositoryModel, files: dict[str, str]) -> tuple[list[
             and not re.search(r"\b(?:optional|example|sample)\b", line, re.IGNORECASE)
         )
     source = "\n".join(signals).lower()
-    stores, services = set(), set()
+    stores: set[str] = set()
+    services: set[str] = set()
     for term, (name, kind) in _SERVICE_TERMS.items():
         if not re.search(rf"\b{re.escape(term)}\b", source):
             continue

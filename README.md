@@ -11,7 +11,7 @@ Beyond listing files and dependencies, it brings findings together in
 architecture views, learning paths, execution flows, technical narratives,
 business-oriented insights, and an interactive Knowledge Hub.
 
-## Standalone First. AI Enhanced.
+## Standalone First. AI Enhanced
 
 Repository Onboarding Assistant generates useful onboarding analysis on its
 own, without requiring an LLM. Given a local repository, it produces

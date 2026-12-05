@@ -6,6 +6,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from pathlib import PurePosixPath
 
+from analyzers.constants import TOP_K_SMALL
 from analyzers.domain_discovery import _matching_domains, _tokens
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import technical_plan, technical_topics
@@ -121,7 +122,7 @@ def _domain_source_locations(model: RepositoryModel) -> dict[str, list[str]]:
                 item.path,
             ))
     return {
-        domain: [path for _, _, _, path in sorted(set(paths))[:3]]
+        domain: [path for _, _, _, path in sorted(set(paths))[:TOP_K_SMALL]]
         for domain, paths in candidates.items()
     }
 
@@ -146,27 +147,32 @@ def analyze_business_insights(
         item.casefold() for item in architecture.external_dependencies
     }
     domain_impacts = []
-    for domain in domains.domains:
+    for business_domain in domains.domains:
         related_integrations = [
             item.name for item in domains.integrations
-            if domain.name in item.domains
+            if business_domain.name in item.domains
             and item.name.casefold() in architecture_integrations
         ]
         source_evidence_count = sum(
             PurePosixPath(evidence).suffix.casefold() in _SOURCE_SUFFIXES
-            for evidence in domain.evidence
+            for evidence in business_domain.evidence
         )
         has_direct_evidence = bool(
-            domain.modules or related_integrations or source_evidence_count
+            business_domain.modules or related_integrations or source_evidence_count
         )
-        impact = _DOMAIN_IMPACTS.get(domain.name, "Medium") if has_direct_evidence else "Low"
+        impact = (
+            _DOMAIN_IMPACTS.get(business_domain.name, "Medium")
+            if has_direct_evidence else "Low"
+        )
         importance = (
-            "Very High" if impact in {"Critical", "High"} and domain.modules
-            else "High" if impact in {"Critical", "High"} or domain.modules or related_integrations
+            "Very High" if impact in {"Critical", "High"} and business_domain.modules
+            else "High" if (
+                impact in {"Critical", "High"} or business_domain.modules or related_integrations
+            )
             else "Medium" if impact == "Medium" else "Low"
         )
         rationale = _DOMAIN_RATIONALES.get(
-            domain.name,
+            business_domain.name,
             "This business area may shape customer-facing or operational behavior.",
         )
         if not has_direct_evidence:
@@ -175,19 +181,21 @@ def analyze_business_insights(
                 "source path, or configured integration was found."
             )
         domain_impacts.append(DomainImpact(
-            name=domain.name,
+            name=business_domain.name,
             confidence=_domain_confidence(
-                bool(domain.evidence),
+                bool(business_domain.evidence),
                 source_evidence_count,
-                len(domain.modules),
+                len(business_domain.modules),
                 len(related_integrations),
             ),
             business_impact=impact,
             onboarding_importance=importance,
             rationale=rationale,
-            modules=sorted(domain.modules, key=str.casefold),
+            modules=sorted(business_domain.modules, key=str.casefold),
             integrations=sorted(related_integrations, key=str.casefold),
-            description=" ".join(domain.responsibilities) or "No responsibility was inferred.",
+            description=(
+                " ".join(business_domain.responsibilities) or "No responsibility was inferred."
+            ),
         ))
     domain_impacts.sort(key=lambda item: (
         -_IMPORTANCE_RANK[item.onboarding_importance],
@@ -317,7 +325,7 @@ def analyze_business_insights(
         key=lambda item: (capability_rank.get(item.priority, 3), item.name.casefold()),
     )
 
-    critical_integrations = []
+    critical_integrations: list[dict[str, str | list[str]]] = []
     for integration in domains.integrations:
         if integration.name.casefold() not in architecture_integrations:
             continue
@@ -340,7 +348,7 @@ def analyze_business_insights(
     recommendations = []
     for domain in domain_impacts:
         if domain.onboarding_importance in {"Very High", "High"}:
-            modules = ", ".join(domain.learning_order[:3])
+            modules = ", ".join(domain.learning_order[:TOP_K_SMALL])
             integrations = ", ".join(domain.integrations[:2])
             focus = "; ".join(
                 part for part in (
@@ -351,7 +359,7 @@ def analyze_business_insights(
             recommendations.append(
                 f"Prioritize {domain.name}{': ' + focus if focus else ''}."
             )
-    for capability in [item for item in capabilities if item.priority != "low"][:3]:
+    for capability in [item for item in capabilities if item.priority != "low"][:TOP_K_SMALL]:
         recommendations.append(
             f"Trace {capability.name} across "
             f"{', '.join(capability.domains) or 'its inferred application boundaries'}."

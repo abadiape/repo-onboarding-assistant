@@ -19,7 +19,7 @@ def _import_bindings(source: str) -> tuple[tuple[str, str], ...] | None:
         tree = ast.parse(source.strip())
     except SyntaxError:
         return None
-    result = []
+    result: list[tuple[str, str]] = []
     for node in tree.body:
         if isinstance(node, ast.Import):
             result.extend((item.asname or item.name.split(".")[0], item.name) for item in node.names)

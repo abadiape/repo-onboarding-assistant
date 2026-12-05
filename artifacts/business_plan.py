@@ -26,7 +26,7 @@ def first_week_onboarding_plan(insights: BusinessInsights) -> list[dict[str, str
         detail = f"{domain.rationale} {domain.learning_recommendation}"
         integrations = [
             item["name"] for item in insights.critical_integrations
-            if domain.name in item["domains"]
+            if domain.name in item["domains"] and isinstance(item["name"], str)
         ]
         if integrations:
             detail += (

@@ -5,7 +5,7 @@ import re
 from pathlib import PurePosixPath
 from typing import Any
 
-from analyzers.constants import TOKEN_PREFIX_CHARS, TOP_K, TOP_K_WIDE
+from analyzers.constants import TOKEN_PREFIX_CHARS, TOP_K, TOP_K_SMALL, TOP_K_WIDE
 from analyzers.architectural_insights import ArchitecturalInsights
 from analyzers.repository_relevance import classify_path
 from analyzers.route_display import is_django_regex_route, readable_django_pattern
@@ -204,7 +204,7 @@ def generate_onboarding_experience(
     if entry:
         used_paths = {item.path for item in files}
         imports = [path for path in local_import_paths(model, entry, source_paths)
-                   if path not in used_paths][:3]
+                   if path not in used_paths][:TOP_K_SMALL]
         if imports:
             files.extend(RecommendedFile(path, "A local import of the selected entry-point file.", "Medium")
                          for path in imports)
@@ -229,7 +229,7 @@ def generate_onboarding_experience(
                     [location], f"Explain how the selected code relates to {domain.name}.",
                 ))
                 domain_count += 1
-    concepts = []
+    concepts: list[CoreConcept] = []
     for capability in ranked_capabilities[:TOP_K]:
         name = capability["name"]
         description = capability.get("description", "").strip()
@@ -292,14 +292,14 @@ def generate_onboarding_experience(
         recommendations.append(Recommendation(
             f"Learn {cap['name']}", cap.get("description") or "Explore this core capability.",
         ))
-    deferred = []
+    deferred: list[DeferredArea] = []
     for path in sorted(paths | {p for p in model.directories if _safe_path(p)}):
         reason = _defer_reason(path)
         if reason and not any(path.startswith(item.path + "/") for item in deferred):
             deferred.append(DeferredArea(path, reason))
     selected_findings = [
         Recommendation(item.name, finding_by_name[item.name].get("description", ""))
-        for item in narrative.priority_findings[:3] if item.name in finding_by_name
+        for item in narrative.priority_findings[:TOP_K_SMALL] if item.name in finding_by_name
     ]
     return OnboardingExperience(
         overview,

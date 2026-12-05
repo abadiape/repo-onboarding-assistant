@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from analyzers.constants import IGNORED_AREAS, TOP_K_MEDIUM
+from analyzers.constants import IGNORED_AREAS, TOP_K_MEDIUM, TOP_K_SMALL
 from analyzers.architecture_components import (
     discover_components,
     import_candidates,
@@ -107,7 +107,7 @@ def extract_architecture(model: RepositoryModel) -> ArchitectureModel:
         min_depth = min(len(Path(path).parts) for path in public_api_paths)
         public_api_paths = sorted({
             path for path in public_api_paths if len(Path(path).parts) == min_depth
-        })[:3]
+        })[:TOP_K_SMALL]
     public_entries = [
         target.id for entry in entry_points
         for _, import_path in public_imports(entry, relationship_sources.get(entry, ""))

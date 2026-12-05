@@ -1,6 +1,7 @@
 """Heuristic repository classification and its supporting evidence."""
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from typing import Any
 
 
 class RepositoryArchetype(str, Enum):
@@ -29,5 +30,5 @@ class ArchetypeResult:
     evidence: list[str] = field(default_factory=list)
     alternatives: list[ArchetypeCandidate] = field(default_factory=list)
 
-    def to_dict(self) -> dict:
+    def to_dict(self) -> dict[str, Any]:
         return asdict(self)
