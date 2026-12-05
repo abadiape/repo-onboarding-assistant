@@ -98,12 +98,12 @@ def _collect_dependencies(
         ):
             section_text = _toml_section(text, section)
             for line in section_text.splitlines():
-                match = re.match(r'\s*([A-Za-z0-9_.-]+)\s*=\s*(.+)', line)
-                if match and match.group(1).lower() != "python":
-                    version_match = re.search(r"""['"]([^'"]+)['"]""", match.group(2))
+                poetry_match = re.match(r'\s*([A-Za-z0-9_.-]+)\s*=\s*(.+)', line)
+                if poetry_match and poetry_match.group(1).lower() != "python":
+                    version_match = re.search(r"""['"]([^'"]+)['"]""", poetry_match.group(2))
                     add(_dependency(
-                        match.group(1),
-                        version_match.group(1) if version_match else match.group(2),
+                        poetry_match.group(1),
+                        version_match.group(1) if version_match else poetry_match.group(2),
                         source_for(path),
                         scope,
                     ))
@@ -161,12 +161,12 @@ def _collect_dependencies(
     for path in files_by_name.get("Cargo.toml", []):
         current_scope = "runtime"
         for line in _read_text(path).splitlines():
-            section = re.match(r"\s*\[([^]]+)\]", line)
-            if section:
+            section_match = re.match(r"\s*\[([^]]+)\]", line)
+            if section_match:
                 current_scope = (
-                    "development" if "dev-dependencies" in section.group(1)
-                    else "build" if "build-dependencies" in section.group(1)
-                    else "runtime" if section.group(1) == "dependencies"
+                    "development" if "dev-dependencies" in section_match.group(1)
+                    else "build" if "build-dependencies" in section_match.group(1)
+                    else "runtime" if section_match.group(1) == "dependencies"
                     else ""
                 )
                 continue
@@ -198,15 +198,17 @@ def _collect_dependencies(
                 stripped = stripped.removeprefix("require ").strip()
             elif not in_require_block:
                 continue
-            match = re.match(r"(\S+)\s+(\S+)", stripped)
-            if match:
+            go_match = re.match(r"(\S+)\s+(\S+)", stripped)
+            if go_match:
                 add(_dependency(
-                    match.group(1), match.group(2), source_for(path), "runtime"
+                    go_match.group(1), go_match.group(2), source_for(path), "runtime"
                 ))
 
     unique: dict[tuple[str, str, str, str], Dependency] = {}
-    for item in found:
-        unique[(item.name, item.version or "", item.source, item.scope)] = item
+    for dependency in found:
+        unique[(
+            dependency.name, dependency.version or "", dependency.source, dependency.scope
+        )] = dependency
     return list(unique.values())
 
 

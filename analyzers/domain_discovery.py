@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from analyzers.constants import MAX_TEXT_BYTES, TOP_K
+from analyzers.constants import MAX_TEXT_BYTES, TOP_K, TOP_K_SMALL
 from analyzers.domain_rules import (
     _CAPABILITY_DOMAINS,
     _CAPABILITY_RULES,
@@ -56,7 +56,7 @@ def _matching_domains(value: str) -> set[str]:
     tokens = _tokens(value)
     return {
         name for name, rule in _DOMAIN_RULES.items()
-        if tokens & rule["keywords"]
+        if tokens.intersection(rule["keywords"])
     }
 
 
@@ -145,21 +145,21 @@ def analyze_domains(
 
     integrations = []
     for integration_name in architecture.external_dependencies if architecture else []:
-        domains = _matching_domains(integration_name)
-        priority = "high" if domains & _HIGH_VALUE_DOMAINS else "medium"
+        integration_domains = _matching_domains(integration_name)
+        priority = "high" if integration_domains & _HIGH_VALUE_DOMAINS else "medium"
         evidence = ["Inferred external dependency in Architecture Discovery."]
         integrations.append(BusinessIntegration(
             name=integration_name,
             priority=priority,
-            domains=sorted(domains),
+            domains=sorted(integration_domains),
             evidence=evidence,
         ))
-        for domain in domains:
+        for domain in integration_domains:
             evidence_by_domain.setdefault(domain, set()).update(evidence)
     integrations.sort(key=lambda item: (item.priority != "high", item.name.casefold()))
 
-    domains = []
-    for name, evidence in evidence_by_domain.items():
+    domains: list[BusinessDomain] = []
+    for name, evidence_items in evidence_by_domain.items():
         related_modules = sorted(modules_by_domain.get(name, set()), key=str.casefold)
         has_docs = bool(documentation_domains and name in documentation_domains)
         related_integrations = any(name in integration.domains for integration in integrations)
@@ -168,12 +168,14 @@ def analyze_domains(
                 related_integrations and name in _HIGH_VALUE_DOMAINS
             ) else "medium" if has_docs or related_integrations else "low"
         )
+        responsibility = _DOMAIN_RULES[name]["responsibility"]
+        assert isinstance(responsibility, str)
         domains.append(BusinessDomain(
             name=name,
             priority=priority,
-            responsibilities=[_DOMAIN_RULES[name]["responsibility"]],
+            responsibilities=[responsibility],
             modules=related_modules,
-            evidence=sorted(evidence, key=str.casefold)[:8],
+            evidence=sorted(evidence_items, key=str.casefold)[:8],
         ))
     domains.sort(key=lambda item: (
         {"high": 0, "medium": 1, "low": 2}[item.priority],
@@ -230,7 +232,7 @@ def analyze_domains(
             "priority": "1",
             "focus": "Learn the highest-value business domains",
             "detail": ", ".join(item.name for item in domains if item.priority == "high")
-            or ", ".join(item.name for item in domains[:3]),
+            or ", ".join(item.name for item in domains[:TOP_K_SMALL]),
         })
     if modules:
         priorities.append({

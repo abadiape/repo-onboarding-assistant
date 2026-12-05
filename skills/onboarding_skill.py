@@ -22,7 +22,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from analyzers.constants import TOP_K
+from analyzers.constants import TOP_K, TOP_K_SMALL
 from analyzers.architecture_analyzer import (
     extract_architecture,
     render_architecture_map_json,
@@ -33,6 +33,7 @@ from analyzers.architecture_analyzer import (
     render_system_overview_mermaid,
 )
 from analyzers.architectural_insights import (
+    ArchitecturalInsights,
     analyze_architectural_insights,
     render_call_flow_report,
     render_repository_architecture_story,
@@ -44,7 +45,7 @@ from analyzers.business_insights import (
     render_executive_summary_markdown,
     render_first_week_onboarding_markdown,
 )
-from analyzers.call_graph import CallGraphIndex
+from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex
 from analyzers.domain_discovery import (
     analyze_domains,
     domain_learning_steps,
@@ -62,6 +63,7 @@ from analyzers.narrative_generation import (
     render_repository_story_markdown,
 )
 from analyzers.onboarding_analyzer import (
+    OnboardingInsights,
     analyze_inventory,
     render_learning_path_markdown,
     render_summary_markdown,
@@ -74,7 +76,10 @@ from analyzers.technical_onboarding import technical_markdown, technical_topics
 from artifacts.dashboard import render_dashboard_html
 from artifacts.knowledge_hub import build_knowledge_hub, render_knowledge_hub_html
 from models.models import RepositoryModel
-from models.repository_archetype import RepositoryArchetype
+from models.architecture_model import ArchitectureModel
+from models.business_insights import BusinessInsights
+from models.domain_discovery import DomainDiscovery
+from models.repository_archetype import ArchetypeResult, RepositoryArchetype
 from skills.artifact_registry import (
     Artifact as Artifact,
 )
@@ -98,13 +103,13 @@ logger = logging.getLogger(__name__)
 class AnalysisResult(NamedTuple):
     """Everything the render phase needs from the analysis phase."""
 
-    archetype: Any
-    architecture: Any
-    call_graph_analysis: dict[str, Any]
-    architectural_insights: Any
-    domains: Any
-    business_insights: Any
-    insights: Any
+    archetype: ArchetypeResult
+    architecture: ArchitectureModel
+    call_graph_analysis: CallGraphAnalysis
+    architectural_insights: ArchitecturalInsights
+    domains: DomainDiscovery
+    business_insights: BusinessInsights
+    insights: OnboardingInsights
     top_domain_names: list[str]
     top_module_names: list[str]
     top_capability_names: list[str]
@@ -133,7 +138,7 @@ def analyze_phase(model: RepositoryModel) -> AnalysisResult:
     top_module_names = [
         item.name for item in business_insights.ranked_modules
         if item.tier != "Supporting"
-    ][:3]
+    ][:TOP_K_SMALL]
     top_capability_names = [
         item.name for item in business_insights.capabilities
         if item.priority != "low"
@@ -175,8 +180,8 @@ def render_phase(
 ) -> dict[str, Any]:
     """Build every artifact in memory.
 
-    Values are text (written verbatim) or JSON-serializable data (dumped by
-    write_phase). The "knowledge_hub.json" entry is completed during writing.
+    Values are text (written verbatim) or JSON-serializable data. The
+    knowledge hub JSON, HTML, and manifest are finalized during writing.
     """
     archetype, architecture = analysis.archetype, analysis.architecture
     call_graph_analysis = analysis.call_graph_analysis
@@ -374,6 +379,8 @@ def render_phase(
         "ignore_for_now.json": experience["ignore_for_now"],
         "repository_overview.md": render_repository_overview(experience),
         "knowledge_hub.json": hub,
+        "knowledge_hub.html": None,
+        "manifest.json": None,
     }
     return rendered
 
@@ -391,7 +398,7 @@ def write_phase(out: Path, rendered: dict[str, Any]) -> ArtifactRegistry:
     hub = rendered["knowledge_hub.json"]
     diagram_paths: dict[str, Path] = {}
     for name, content in rendered.items():
-        if name == "knowledge_hub.json":
+        if name in {"knowledge_hub.json", "knowledge_hub.html", "manifest.json"}:
             continue
         _write_artifact(out / name, content)
         if name.endswith(".mmd"):

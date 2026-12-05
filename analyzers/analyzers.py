@@ -220,10 +220,10 @@ class PythonAnalyzer:
             if dependency_name in python_manifest_text:
                 _add_framework(model, framework)
         for dependency in model.dependencies:
-            framework = framework_dependencies.get(_dependency_name(dependency.name))
-            if framework:
+            dependency_framework = framework_dependencies.get(_dependency_name(dependency.name))
+            if dependency_framework:
                 dependency.category = "framework"
-                _add_framework(model, framework)
+                _add_framework(model, dependency_framework)
 
         _mark_dependencies(
             model,

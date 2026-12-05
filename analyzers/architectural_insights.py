@@ -7,7 +7,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TypedDict
 
-from analyzers.constants import TOP_K_LARGE, TOP_K_WIDE
+from analyzers.constants import (
+    SIGNIFICANCE_HIGH_THRESHOLD,
+    SIGNIFICANCE_MEDIUM_THRESHOLD,
+    TOP_K_LARGE,
+    TOP_K_WIDE,
+)
 from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex
 from analyzers.repository_relevance import classify_path
 from analyzers.route_facts import is_route_entry, iter_route_facts
@@ -265,16 +270,16 @@ def _entry_points(
         entry_type = structured_entries.get(relation.relationship_type)
         if entry_type is None:
             continue
-        symbol = (
+        resolved_symbol = (
             symbols.get(relation.target_id)
             if relation.relationship_type != "BOOTSTRAPS_APPLICATION"
             else symbols.get(relation.source_id)
         )
-        if symbol is None:
+        if resolved_symbol is None:
             continue
         evidence = relation.evidence[0] if relation.evidence else None
         add(
-            entry_type, symbol, symbol.path,
+            entry_type, resolved_symbol, resolved_symbol.path,
             str(relation.framework_metadata.get("framework", "")),
             evidence.extract if evidence else relation.relationship_type,
             source_line=evidence.line if evidence else None,
@@ -387,7 +392,7 @@ def _hotspots(
 
     for component in architecture.components:
         if (
-            component.significance < 0.2
+            component.significance < SIGNIFICANCE_MEDIUM_THRESHOLD
             or not any(_is_application_path(path) for path in component.locations)
         ):
             continue
@@ -400,7 +405,7 @@ def _hotspots(
             "fan_out": 0,
             "significance": component.significance,
             "reason": (
-                f"{'High' if component.significance >= 0.55 else 'Medium'} architectural "
+                f"{'High' if component.significance >= SIGNIFICANCE_HIGH_THRESHOLD else 'Medium'} architectural "
                 f"significance ({component.significance:.2f}); {component.description}"
             ),
         })

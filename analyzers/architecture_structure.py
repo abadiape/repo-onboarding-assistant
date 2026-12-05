@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from analyzers.constants import ENTRY_POINTS_LIMIT, IGNORED_AREAS
+from analyzers.constants import ENTRY_POINTS_LIMIT, IGNORED_AREAS, TOP_K_SMALL
 from analyzers.architecture_concepts import detect_framework
 from analyzers.architecture_evidence import (
     normalized_parts,
@@ -145,7 +145,7 @@ def system_description(
         if modules:
             facts.append(
                 f"The scan found {len(modules)} module {'directory' if len(modules) == 1 else 'directories'} under app/code; "
-                "examples include " + ", ".join(area.path for area in modules[:3]) + "."
+                "examples include " + ", ".join(area.path for area in modules[:TOP_K_SMALL]) + "."
             )
         if themes:
             facts.append(

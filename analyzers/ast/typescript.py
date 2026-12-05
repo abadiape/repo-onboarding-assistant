@@ -140,8 +140,8 @@ def _join_paths(prefix: str, suffix: str) -> str:
 
 
 class TypeScriptParser:
-    language = "TypeScript"
-    extensions = (".ts", ".tsx", ".js")
+    language: str = "TypeScript"
+    extensions: tuple[str, ...] = (".ts", ".tsx", ".js")
 
     def parse(self, root: Path, path: str) -> ParseResult:
         result = ParseResult()
@@ -255,9 +255,9 @@ class TypeScriptParser:
             while declaration < len(tokens) and tokens[declaration].value in _MODIFIERS:
                 declaration += 1
             if declaration < len(tokens) and tokens[declaration].value == "class":
-                record = class_by_index.get(declaration)
-                if record is not None:
-                    record.decorators.append((decorator_name, arguments, token))
+                class_record = class_by_index.get(declaration)
+                if class_record is not None:
+                    class_record.decorators.append((decorator_name, arguments, token))
                 continue
             owner = next(
                 (item for item in class_records if item.body_start < index < item.body_end),
@@ -520,7 +520,7 @@ class TypeScriptParser:
                     literal_prefix = _literal(args[0]) if args else None
                     if first_child in module_imports:
                         child_groups = args
-                        mount_prefix = ""
+                        mount_prefix: str | None = ""
                     elif isinstance(literal_prefix, str):
                         child_groups = args[1:]
                         mount_prefix = literal_prefix
@@ -611,7 +611,7 @@ class TypeScriptParser:
             if assigned is None or assigned not in application_symbols:
                 continue
             call_token = tokens[call_index]
-            owner = _enclosing_function(function_ranges, call_index) or module
+            bootstrap_owner = _enclosing_function(function_ranges, call_index) or module
             listen_token = next(
                 (
                     tokens[index + 2] for index in range(call_index + 1, len(tokens) - 2)
@@ -625,7 +625,7 @@ class TypeScriptParser:
                     continue
                 listen_token = call_token
             result.relationships.append(add_relationship(
-                owner.id, f"{symbol_prefix}:application:{path}:{assigned}",
+                bootstrap_owner.id, f"{symbol_prefix}:application:{path}:{assigned}",
                 "BOOTSTRAPS_APPLICATION", "express", listen_token,
                 application=assigned,
             ))
@@ -675,7 +675,7 @@ class TypeScriptParser:
             and tokens[index + 2].value == "create" and tokens[index + 3].value == "("
         ]
         for call_index in nest_factory_calls:
-            owner = next(
+            nestjs_owner = next(
                 (
                     symbol for start, end, symbol in function_ranges
                     if start < call_index < end
@@ -684,7 +684,7 @@ class TypeScriptParser:
                 module,
             )
             result.relationships.append(add_relationship(
-                owner.id, f"{symbol_prefix}:application:{path}:nestjs",
+                nestjs_owner.id, f"{symbol_prefix}:application:{path}:nestjs",
                 "BOOTSTRAPS_APPLICATION", "nestjs", tokens[call_index],
                 application="NestFactory.create",
             ))

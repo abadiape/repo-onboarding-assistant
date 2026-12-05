@@ -100,7 +100,10 @@ def render_executive_summary_markdown(
         lines += [
             "",
             "Critical integration boundaries: "
-            + ", ".join(item["name"] for item in insights.critical_integrations[:4]),
+            + ", ".join(
+                item["name"] for item in insights.critical_integrations[:4]
+                if isinstance(item["name"], str)
+            ),
         ]
     else:
         erp = next(

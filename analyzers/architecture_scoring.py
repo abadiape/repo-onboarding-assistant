@@ -17,6 +17,10 @@ from analyzers.architecture_evidence import (
     normalized_parts,
     public_imports,
 )
+from analyzers.constants import (
+    SIGNIFICANCE_HIGH_THRESHOLD,
+    SIGNIFICANCE_MEDIUM_THRESHOLD,
+)
 from models.architecture_model import ArchitectureComponent, ArchitectureRelationship
 from models.models import RepositoryModel
 
@@ -62,12 +66,12 @@ def rank_components(
         if relation.relationship_type == "HANDLES_ROUTE":
             handler = symbols.get(relation.source_id)
             if handler and handler.path in source_paths:
-                component = source_owner(handler.path, components)
-                if component:
+                source_component = source_owner(handler.path, components)
+                if source_component:
                     for evidence in relation.evidence:
                         if evidence.path in source_paths:
                             add(
-                                component, "entry_point",
+                                source_component, "entry_point",
                                 f"{evidence.path}:{evidence.line} (static framework route declaration)",
                             )
             continue
@@ -78,23 +82,26 @@ def rank_components(
             "BINDS_IMPLEMENTATION", "DEPENDS_ON_PROVIDER", "CONFIGURES_URLCONF",
         }:
             continue
-        target = symbols.get(relation.target_id)
-        if target is None or target.path not in source_paths:
+        target_symbol = symbols.get(relation.target_id)
+        if target_symbol is None or target_symbol.path not in source_paths:
             continue
-        component = source_owner(target.path, components)
-        if component:
+        source_component = source_owner(target_symbol.path, components)
+        if source_component:
             for evidence in relation.evidence:
                 if evidence.path not in source_paths:
                     continue
                 category = "public_api" if relation.relationship_type == "EXPORTS" else "reference"
-                add(component, category, f"{evidence.path}:{evidence.line} (AST {relation.relationship_type.lower()} evidence)")
+                add(
+                    source_component, category,
+                    f"{evidence.path}:{evidence.line} (AST {relation.relationship_type.lower()} evidence)",
+                )
     for path, content in files.items():
         name = Path(path).name.lower()
         if kinds.get(path) == "source":
             for number, import_path in public_imports(path, content):
-                target = target_component(import_path, path, components, source_paths)
-                if target:
-                    add(target, "public_api", f"{path}:{number} (public API export)")
+                target_area = target_component(import_path, path, components, source_paths)
+                if target_area:
+                    add(target_area, "public_api", f"{path}:{number} (public API export)")
             continue
         is_readme = name.startswith("readme")
         is_doc = Path(path).suffix.lower() in DOC_EXTENSIONS
@@ -135,11 +142,16 @@ def rank_components(
         "entry_point": 0.25,
     }
     for component in components:
-        evidence = sources[component.id]
-        component.confidence = round(min(0.98, sum(confidence_weights[key] for key in evidence)), 2)
-        component.relevance = round(min(1.0, sum(relevance_weights[key] for key in evidence)), 2)
+        component_evidence = sources[component.id]
+        component.confidence = round(
+            min(0.98, sum(confidence_weights[key] for key in component_evidence)), 2
+        )
+        component.relevance = round(
+            min(1.0, sum(relevance_weights[key] for key in component_evidence)), 2
+        )
         component.evidence = [
-            item for category in confidence_weights for item in evidence.get(category, [])
+            item for category in confidence_weights
+            for item in component_evidence.get(category, [])
         ]
     components.sort(key=lambda component: (-component.relevance, -component.confidence, component.name))
 
@@ -175,8 +187,8 @@ def score_significance(
 
 
 def significance_label(component: ArchitectureComponent) -> str:
-    if component.significance >= 0.55:
+    if component.significance >= SIGNIFICANCE_HIGH_THRESHOLD:
         return "High"
-    if component.significance >= 0.20:
+    if component.significance >= SIGNIFICANCE_MEDIUM_THRESHOLD:
         return "Medium"
     return "Low"

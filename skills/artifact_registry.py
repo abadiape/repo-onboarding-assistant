@@ -12,7 +12,7 @@ try:
 except ImportError:  # Fallback so the skill logic stays testable without the harness
     from enum import Enum
 
-    class ArtifactType(str, Enum):
+    class ArtifactType(str, Enum):  # type: ignore[no-redef]  # preserve the no-harness fallback
         MARKDOWN = "markdown"
         JSON = "json"
         MERMAID = "mermaid"

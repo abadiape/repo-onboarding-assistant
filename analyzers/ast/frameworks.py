@@ -297,9 +297,9 @@ def _parameter_expressions(
             result.append((argument.arg, argument.annotation))
         if default is not None:
             result.append((argument.arg, default))
-    for argument in (arguments.vararg, arguments.kwarg):
-        if argument and argument.annotation is not None:
-            result.append((argument.arg, argument.annotation))
+    for optional_argument in (arguments.vararg, arguments.kwarg):
+        if optional_argument and optional_argument.annotation is not None:
+            result.append((optional_argument.arg, optional_argument.annotation))
     return result
 
 
@@ -316,11 +316,15 @@ def _object_declarations(
     objects: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
     for context in contexts:
         for node in ast.walk(context.tree):
+            targets: list[ast.expr]
+            value: ast.expr | None
             if isinstance(node, ast.Assign):
                 targets, value = node.targets, node.value
             elif isinstance(node, ast.AnnAssign):
                 targets, value = [node.target], node.value
             else:
+                continue
+            if value is None:
                 continue
             if not isinstance(value, ast.Call):
                 continue
@@ -384,6 +388,8 @@ class FastAPIResolver:
                          "delete": "DELETE", "options": "OPTIONS", "head": "HEAD"}
         for context in contexts:
             for node, handler in context.declarations.items():
+                if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
                 for decorator in node.decorator_list:
                     call = decorator if isinstance(decorator, ast.Call) else None
                     func = call.func if call else decorator
@@ -516,6 +522,8 @@ class FlaskResolver:
         result: list[Relationship] = []
         for context in contexts:
             for node, handler in context.declarations.items():
+                if not isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                    continue
                 for decorator in node.decorator_list:
                     call = decorator if isinstance(decorator, ast.Call) else None
                     func = call.func if call else decorator
@@ -572,7 +580,7 @@ class FlaskResolver:
                 _, _, blueprint_candidates = _module_object_resolution(
                     context, node.args[0], objects, {"blueprint"}
                 )
-                metadata: dict[str, object] = {
+                registration_metadata: dict[str, object] = {
                     "declaration_kind": "blueprint_registration",
                     "receiver": _expression(node.func.value),
                     "registration_method": "register_blueprint",
@@ -585,12 +593,12 @@ class FlaskResolver:
                     "resolution_strategy": "local-module-alias-and-framework-object",
                 }
                 if blueprint_status == "ambiguous":
-                    metadata["candidate_target_ids"] = blueprint_candidates
+                    registration_metadata["candidate_target_ids"] = blueprint_candidates
                 result.append(_framework_relationship(
                     application, blueprint, "REGISTERS_COMPONENT", (
                         1.0 if application_status == "resolved" and blueprint_status == "resolved" else 0.6
                     ), context, node,
-                    self.framework, self.resolver_id, True, **metadata,
+                    self.framework, self.resolver_id, True, **registration_metadata,
                 ))
         return result
 
@@ -834,10 +842,16 @@ class PytestResolver:
             existing.evidence.extend(
                 evidence for evidence in relationship.evidence if evidence not in existing.evidence
             )
-            sources = set(existing.framework_metadata.get("declaration_sources", []))
-            sources.update(relationship.framework_metadata["declaration_sources"])
+            declaration_sources = existing.framework_metadata.get("declaration_sources", [])
+            assert isinstance(declaration_sources, list)
+            sources = set(declaration_sources)
+            new_sources = relationship.framework_metadata["declaration_sources"]
+            assert isinstance(new_sources, list)
+            sources.update(new_sources)
             existing.framework_metadata["declaration_sources"] = sorted(sources)
-            names = set(existing.framework_metadata.get("fixture_names", []))
+            fixture_names = existing.framework_metadata.get("fixture_names", [])
+            assert isinstance(fixture_names, list)
+            names = set(fixture_names)
             names.update((str(existing.framework_metadata["fixture"]), fixture_name))
             existing.framework_metadata["fixture_names"] = sorted(names)
             existing.framework_metadata["fixture"] = min(names)
@@ -884,9 +898,9 @@ class PytestResolver:
                     warnings = list(declaration_warnings)
                     declaration_conflicts = conflicts.intersection(supplies)
                     if declaration_conflicts:
-                        names = ", ".join(sorted(declaration_conflicts))
+                        conflict_names = ", ".join(sorted(declaration_conflicts))
                         warnings.append(
-                            f"Conflicting parameterization declarations for {names}; "
+                            f"Conflicting parameterization declarations for {conflict_names}; "
                             "indirect semantics take precedence over uncertainty and direct supply."
                         )
                     target = (
@@ -920,10 +934,12 @@ class PytestResolver:
                         or _qualified(context, decorator.func) != "pytest.mark.usefixtures"
                     ):
                         continue
-                    for fixture_node in decorator.args:
-                        fixture_name = _literal_string(fixture_node)
-                        if fixture_name:
-                            add_fixture_use(context, symbol, decorator, fixture_name, "usefixtures")
+                    for fixture_argument in decorator.args:
+                        literal_fixture_name = _literal_string(fixture_argument)
+                        if literal_fixture_name:
+                            add_fixture_use(
+                                context, symbol, decorator, literal_fixture_name, "usefixtures"
+                            )
         result.extend(fixture_uses.values())
         return result
 

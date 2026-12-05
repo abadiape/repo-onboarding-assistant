@@ -10,6 +10,7 @@ from analyzers.constants import (
     IMPORTANT_FILES_LIMIT,
     README_SUMMARY_CHARS,
     README_SUMMARY_READ_LIMIT,
+    TOP_K_SMALL,
 )
 from analyzers.scan_io import _read_text
 
@@ -308,7 +309,7 @@ def _collect_entry_points(root: Path, files_by_name: dict[str, list[Path]]) -> l
             found.append(candidate)
     # src/<repo>.main style fallbacks
     for name in ("__main__.py", "cli.py"):
-        for p in files_by_name.get(name, [])[:3]:
+        for p in files_by_name.get(name, [])[:TOP_K_SMALL]:
             try:
                 found.append(str(p.relative_to(root)))
             except ValueError:

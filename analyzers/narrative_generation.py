@@ -3,7 +3,7 @@
 # ruff: noqa: PLC0414
 from __future__ import annotations
 
-from analyzers.constants import TOP_K
+from analyzers.constants import TOP_K, TOP_K_SMALL
 from analyzers.narrative_workflows import (
     _FLOW_ORDER,
     _business_flow,
@@ -52,13 +52,17 @@ def generate_business_narrative(
         if model is None:
             raise ValueError("A repository model is required for technical narratives")
         purpose = repository_purpose(model, f"Explore {model.repository_name} using its repository evidence.")
+        differentiator_topics = []
+        for item in insights.technical_topics:
+            evidence_paths = item["evidence"]
+            assert isinstance(evidence_paths, list)
+            differentiator_topics.append(
+                f"{item['title']}: {', '.join(str(path) for path in evidence_paths)}"
+            )
         return BusinessNarrative(
             system_name=architecture.system_name,
             system_purpose=purpose,
-            differentiators=[
-                f"{item['title']}: {', '.join(str(path) for path in item['evidence'])}"
-                for item in insights.technical_topics
-            ],
+            differentiators=differentiator_topics,
             recommendations=insights.recommendations,
             first_week=[(f"Step {i}: {step['title']}", step["detail"]) for i, step in enumerate(insights.learning_plan, 1)],
         )
@@ -155,7 +159,7 @@ def _repository_interpretation(
     customizations: list[NarrativeCustomization],
 ) -> str:
     areas = [
-        f"{domain.name} ({', '.join(domain.modules[:3])})"
+        f"{domain.name} ({', '.join(domain.modules[:TOP_K_SMALL])})"
         for domain in domains
         if domain.modules
     ][:4]
@@ -189,35 +193,35 @@ def _narrative_insights(
 ) -> list[str]:
     capabilities_by_domain: dict[str, list[str]] = {}
     for capability in insights.capabilities:
-        for domain in capability.domains:
-            capabilities_by_domain.setdefault(domain, []).append(capability.name)
+        for domain_name in capability.domains:
+            capabilities_by_domain.setdefault(domain_name, []).append(capability.name)
 
     observations = []
-    for domain in domains:
-        if not domain.modules and not domain.integrations:
+    for business_domain in domains:
+        if not business_domain.modules and not business_domain.integrations:
             continue
         evidence = []
-        if domain.modules:
+        if business_domain.modules:
             evidence.append(
-                f"custom modules {', '.join(f'`{name}`' for name in domain.modules[:4])}"
+                f"custom modules {', '.join(f'`{name}`' for name in business_domain.modules[:4])}"
             )
-        if domain.integrations:
+        if business_domain.integrations:
             evidence.append(
-                f"configured integrations {', '.join(f'`{name}`' for name in domain.integrations[:3])}"
+                f"configured integrations {', '.join(f'`{name}`' for name in business_domain.integrations[:TOP_K_SMALL])}"
             )
-        capabilities = capabilities_by_domain.get(domain.name, [])
+        capabilities = capabilities_by_domain.get(business_domain.name, [])
         capability_detail = (
-            f" Related discovered capabilities include {', '.join(capabilities[:3])}."
+            f" Related discovered capabilities include {', '.join(capabilities[:TOP_K_SMALL])}."
             if capabilities else ""
         )
         starting_point = (
-            f" {domain.starting_module} is the suggested starting module."
-            if domain.starting_module else ""
+            f" {business_domain.starting_module} is the suggested starting module."
+            if business_domain.starting_module else ""
         )
         observations.append(
-            f"{domain.name} has repository-specific evidence: "
+            f"{business_domain.name} has repository-specific evidence: "
             + " and ".join(evidence)
-            + f". It is rated {domain.business_impact} impact by the onboarding "
+            + f". It is rated {business_domain.business_impact} impact by the onboarding "
             f"heuristic.{capability_detail}{starting_point}"
         )
     return observations[:6]
@@ -238,7 +242,7 @@ def _prioritized_customizations(
         capabilities = [
             capability.name for capability in insights.capabilities
             if item.name in capability.modules
-        ][:3]
+        ][:TOP_K_SMALL]
         if domains:
             associations = [", ".join(domains)]
             if capabilities:

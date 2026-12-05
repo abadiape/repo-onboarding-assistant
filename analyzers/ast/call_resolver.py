@@ -111,9 +111,9 @@ def discover_calls(
             reference = statement.value.func
             if not _static_reference(reference):
                 continue
-            target = by_id.get(context.resolve(reference, symbol.id))
-            if target and target.kind == "class":
-                return_classes[symbol.id] = target.id
+            returned_class = by_id.get(context.resolve(reference, symbol.id))
+            if returned_class and returned_class.kind == "class":
+                return_classes[symbol.id] = returned_class.id
 
     def method(class_id: str, name: str) -> Symbol | None:
         key = (class_id, name)
@@ -156,18 +156,22 @@ def discover_calls(
             for arg in args:
                 annotated = False
                 if arg.annotation and _static_reference(arg.annotation):
-                    target = by_id.get(context.resolve(arg.annotation, context.scope[node]))
-                    if target and target.kind == "class":
+                    annotation_target = by_id.get(
+                        context.resolve(arg.annotation, context.scope[node])
+                    )
+                    if annotation_target and annotation_target.kind == "class":
                         kind = "framework" if arg.arg in fixture_names[symbol.id] else "heuristic"
-                        receiver_candidates[(symbol.id, arg.arg)].append((target.id, kind))
+                        receiver_candidates[(symbol.id, arg.arg)].append(
+                            (annotation_target.id, kind)
+                        )
                         annotated = True
                 fixture_id = fixture_targets.get((symbol.id, arg.arg))
                 if not annotated and fixture_id in return_classes:
                     receiver_candidates[(symbol.id, arg.arg)].append((return_classes[fixture_id], "framework"))
                 writes[(symbol.id, arg.arg)] += 1
-            for arg in (node.args.vararg, node.args.kwarg):
-                if arg:
-                    writes[(symbol.id, arg.arg)] += 1
+            for optional_arg in (node.args.vararg, node.args.kwarg):
+                if optional_arg:
+                    writes[(symbol.id, optional_arg.arg)] += 1
 
         calls: list[ast.Call] = []
         for node in ast.walk(context.tree):
@@ -184,14 +188,18 @@ def discover_calls(
                 )
                 if class_ref is None or not _static_reference(class_ref):
                     continue
-                target = by_id.get(context.resolve(class_ref, scope))
-                class_id = target.id if target and target.kind == "class" else None
+                class_reference = by_id.get(context.resolve(class_ref, scope))
+                class_id = (
+                    class_reference.id
+                    if class_reference and class_reference.kind == "class" else None
+                )
                 if (
-                    class_id is None and target and target.kind == "function"
-                    and not decorators.get(target.id) and target.id in return_classes
+                    class_id is None and class_reference and class_reference.kind == "function"
+                    and not decorators.get(class_reference.id)
+                    and class_reference.id in return_classes
                     and isinstance(value, ast.Call)
                 ):
-                    class_id = return_classes[target.id]
+                    class_id = return_classes[class_reference.id]
                 if class_id is not None:
                     for assigned in targets:
                         if isinstance(assigned, ast.Name):

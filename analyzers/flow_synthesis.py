@@ -116,14 +116,14 @@ class FlowSynthesizer:
             path = self._normalize(flow)
             if not path.keys:
                 raise ValueError("Execution flow must contain at least one step")
-            anchor = next(
+            anchor_index = next(
                 (index for index, symbol in enumerate(path.symbols) if not _is_wrapper(symbol)),
                 len(path.keys) - 1,
             )
-            groups.setdefault(path.keys[:anchor + 1], []).append(path)
+            groups.setdefault(path.keys[:anchor_index + 1], []).append(path)
 
-        families = []
-        for anchor, members in sorted(groups.items()):
+        families: list[FlowFamily] = []
+        for anchor_path, members in sorted(groups.items()):
             members.sort(key=lambda path: (
                 path.keys, path.symbols, path.utility_count,
                 json.dumps(path.original, sort_keys=True, ensure_ascii=False),
@@ -141,7 +141,7 @@ class FlowSynthesizer:
                 word.capitalize() for word in _words(prefix[-1])
             ) or "Execution"
             suffixes = sorted({path.symbols[len(prefix_keys):] for path in members})
-            digest = hashlib.sha256("\0".join(anchor).encode("utf-8")).hexdigest()[:16]
+            digest = hashlib.sha256("\0".join(anchor_path).encode("utf-8")).hexdigest()[:16]
             families.append(FlowFamily(
                 id=f"flow-{digest}",
                 name=f"{label} Flow",

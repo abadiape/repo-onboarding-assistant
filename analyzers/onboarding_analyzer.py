@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from analyzers.constants import TOP_K, TOP_K_WIDE
+from analyzers.constants import TOP_K, TOP_K_SMALL, TOP_K_WIDE
 from analyzers.repository_relevance import aggregate_dependencies, relevant_model
 from models.architecture_model import ArchitectureModel
 from models.models import RepositoryModel
@@ -63,7 +63,7 @@ def analyze_inventory(
     if architecture and architecture.repository_relevance.paths.get("low"):
         summary += " Vendor and third-party code is supporting material; begin with project-owned areas."
     if inv.entry_points:
-        summary += f" Likely entry point(s): {', '.join(inv.entry_points[:3])}."
+        summary += f" Likely entry point(s): {', '.join(inv.entry_points[:TOP_K_SMALL])}."
 
     files_first = _files_to_read_first(inv)
     learning_path = _learning_path(inv, files_first)
@@ -155,13 +155,13 @@ def _learning_path(inv: RepositoryModel, files_first: list[str]) -> list[dict]:
             "rather than reading every file.",
         )
     if inv.entry_points:
-        add("Trace from the entry point", f"Start at {', '.join(f'`{e}`' for e in inv.entry_points[:3])} and follow imports/calls.")
+        add("Trace from the entry point", f"Start at {', '.join(f'`{e}`' for e in inv.entry_points[:TOP_K_SMALL])} and follow imports/calls.")
     if inv.build_instructions:
         add("Build the project", "Run: " + " → ".join(f"`{c}`" for c in inv.build_instructions[:4]) + ".")
     if inv.test_instructions:
-        add("Run the tests", "Run: " + " → ".join(f"`{c}`" for c in inv.test_instructions[:3]) + " to verify your setup.")
+        add("Run the tests", "Run: " + " → ".join(f"`{c}`" for c in inv.test_instructions[:TOP_K_SMALL]) + " to verify your setup.")
     if inv.ci_cd_files:
-        add("Check CI/CD", f"Read {', '.join(f'`{c}`' for c in inv.ci_cd_files[:3])} to see how build/test/deploy run in CI.")
+        add("Check CI/CD", f"Read {', '.join(f'`{c}`' for c in inv.ci_cd_files[:TOP_K_SMALL])} to see how build/test/deploy run in CI.")
     add("Make a first change", "Pick a small test or doc fix, run the relevant tests, and open a PR.")
     return steps
 

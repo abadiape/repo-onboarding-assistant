@@ -19,24 +19,16 @@ check_untyped_defs = true
 disallow_untyped_defs = false
 disallow_incomplete_defs = false
 strict_optional = true
-disable_error_code = [
-    "arg-type",
-    "assignment",
-    "attr-defined",
-    "call-overload",
-    "index",
-    "list-item",
-    "misc",
-    "no-redef",
-    "operator",
-    "union-attr",
-    "var-annotated",
-]
 
-# Mypy baseline is lenient; Steps 4-5 will tighten types incrementally.
 [[tool.mypy.overrides]]
-module = ["analyzers.openapi_inventory", "skills.artifact_registry"]
-disable_error_code = ["import-untyped"]
+module = [
+    "models",
+    "models.*",
+    "analyzers.constants",
+    "analyzers.safe_io",
+    "artifacts.escaping",
+]
+disallow_untyped_defs = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

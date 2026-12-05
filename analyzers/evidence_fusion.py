@@ -103,14 +103,14 @@ def collect_evidence(
     for path in architecture.entry_points:
         add("entry_point", path, 0.82, "architecture entry points")
         add("module", path, 0.82, "architecture entry points")
-    for item in entry_points or []:
-        name = str(item.get("symbol") or item.get("file") or "")
-        add("entry_point", name, 0.82, str(item.get("file") or "entry points"))
-        add("module", str(item.get("file") or ""), 0.82, "entry points")
-    for item in hotspots or []:
-        name = str(item.get("symbol") or item.get("file") or "")
-        add("hotspot", name, 0.84, str(item.get("file") or "architectural hotspots"))
-        add("module", str(item.get("file") or ""), 0.84, "architectural hotspots")
+    for entry_point in entry_points or []:
+        name = str(entry_point.get("symbol") or entry_point.get("file") or "")
+        add("entry_point", name, 0.82, str(entry_point.get("file") or "entry points"))
+        add("module", str(entry_point.get("file") or ""), 0.82, "entry points")
+    for hotspot in hotspots or []:
+        name = str(hotspot.get("symbol") or hotspot.get("file") or "")
+        add("hotspot", name, 0.84, str(hotspot.get("file") or "architectural hotspots"))
+        add("module", str(hotspot.get("file") or ""), 0.84, "architectural hotspots")
     if archetype and archetype.archetype.value != "unknown":
         add("archetype", archetype.archetype.value, archetype.confidence, "repository archetype")
     overview_names = set((dependency_overview or {}).get("external_dependencies", []))
@@ -189,25 +189,27 @@ def generate_findings(
         links: set[tuple[tuple[str, str], tuple[str, str], str]] = set()
         for name in names:
             links.add((("capability", name), workflow_key, "contributes_to"))
-        for item in workflow.evidence:
-            source_key = _source_key(item.type, item.source)
+        for workflow_evidence in workflow.evidence:
+            source_key = _source_key(workflow_evidence.type, workflow_evidence.source)
             keys.add(source_key)
             if source_key != workflow_key:
                 links.add((source_key, workflow_key, "supports"))
         for name in names:
-            for item in capabilities_by_name[name].evidence:
-                source_key = _source_key(item.type, item.source, capability=True)
+            for capability_evidence in capabilities_by_name[name].evidence:
+                source_key = _source_key(
+                    capability_evidence.type, capability_evidence.source, capability=True
+                )
                 keys.add(source_key)
                 links.add((source_key, ("capability", name), "supports"))
         linked_keys = {key for key in keys if key in available and key[0] in {"module", "symbol"}}
-        for item in inventory:
-            if item.type not in {"entry_point", "hotspot"}:
+        for source in inventory:
+            if source.type not in {"entry_point", "hotspot"}:
                 continue
             for linked_key in sorted(linked_keys):
-                if linked_key[1] == item.name or linked_key[1] in item.origins:
-                    item_key = (item.type, item.name)
-                    keys.add(item_key)
-                    links.add((item_key, linked_key, "same_source_as"))
+                if linked_key[1] == source.name or linked_key[1] in source.origins:
+                    source_key = (source.type, source.name)
+                    keys.add(source_key)
+                    links.add((source_key, linked_key, "same_source_as"))
         sources = [available[key] for key in sorted(keys) if key in available]
         direct = [item for item in sources if item.type not in {"capability", "workflow"}]
         if not names or len({

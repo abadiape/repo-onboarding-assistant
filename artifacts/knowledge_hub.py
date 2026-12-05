@@ -66,7 +66,7 @@ def _confidence_badge(confidence: float) -> str:
 
 def _evidence_summary(records: list[dict[str, Any]], name_key: str) -> str:
     """Show one representative of each source type without truncating names."""
-    examples = {}
+    examples: dict[str, str] = {}
     for record in records:
         kind = record.get("type", "")
         name = record.get(name_key, "").split(" ::", 1)[0]
@@ -258,7 +258,7 @@ def _execution_flow_cards(flows: list[dict[str, Any]]) -> str:
 
     cards = []
     for group in groups.values():
-        paths = []
+        paths: list[dict[str, Any]] = []
         for flow in group:
             if not any(path["steps"] == flow["steps"] for path in paths):
                 paths.append(flow)
@@ -374,25 +374,35 @@ def _distinct_representative_flows(
     flows: list[dict[str, Any]], *, match_details: bool = False,
 ) -> list[dict[str, Any]]:
     identities = [_representative_identity(flow) for flow in flows]
-    return [
-        flow for index, flow in enumerate(flows)
-        if identities[index] is None or not any(
-            index != other_index
-            and flow.get("title") == other.get("title")
-            and flow.get("purpose") == other.get("purpose")
-            and (not match_details or (
-                flow.get("activities") == other.get("activities")
-                and flow.get("family_size") == other.get("family_size")
-            ))
-            and len(other.get("representative_path", [])) >= len(flow["representative_path"])
-            and other.get("representative_path", [])[-len(flow["representative_path"]):]
-                == flow["representative_path"]
-            and identities[other_index] is not None
-            and identities[other_index][-len(identities[index]):] == identities[index]
-            and (len(identities[other_index]) > len(identities[index]) or other_index < index)
-            for other_index, other in enumerate(flows)
-        )
-    ]
+    distinct: list[dict[str, Any]] = []
+    for index, flow in enumerate(flows):
+        identity = identities[index]
+        if identity is None:
+            distinct.append(flow)
+            continue
+        is_duplicate = False
+        for other_index, other in enumerate(flows):
+            other_identity = identities[other_index]
+            if (
+                index != other_index
+                and flow.get("title") == other.get("title")
+                and flow.get("purpose") == other.get("purpose")
+                and (not match_details or (
+                    flow.get("activities") == other.get("activities")
+                    and flow.get("family_size") == other.get("family_size")
+                ))
+                and len(other.get("representative_path", [])) >= len(flow["representative_path"])
+                and other.get("representative_path", [])[-len(flow["representative_path"]):]
+                    == flow["representative_path"]
+                and other_identity is not None
+                and other_identity[-len(identity):] == identity
+                and (len(other_identity) > len(identity) or other_index < index)
+            ):
+                is_duplicate = True
+                break
+        if not is_duplicate:
+            distinct.append(flow)
+    return distinct
 
 
 def _api_parameters(item: dict[str, Any]) -> str:
@@ -1292,12 +1302,12 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
             continue
         rows = []
         for item_index, item in enumerate(group["items"][:_RELATIONSHIP_DISPLAY_LIMIT]):
-            evidence = item["evidence"][0] if item["evidence"] else None
+            relationship_evidence = item["evidence"][0] if item["evidence"] else None
             evidence_text = (
-                f'<p><strong>Evidence:</strong> <code>{_e(evidence["path"])}:{_e(evidence["line"])}</code> '
-                f'({_e(evidence["detector"])})</p>'
-                f'<p><strong>Source excerpt:</strong> <code>{_e(evidence["extract"])}</code></p>'
-                if evidence else '<p>Evidence unavailable.</p>'
+                f'<p><strong>Evidence:</strong> <code>{_e(relationship_evidence["path"])}:{_e(relationship_evidence["line"])}</code> '
+                f'({_e(relationship_evidence["detector"])})</p>'
+                f'<p><strong>Source excerpt:</strong> <code>{_e(relationship_evidence["extract"])}</code></p>'
+                if relationship_evidence else '<p>Evidence unavailable.</p>'
             )
             status = "observed syntax" if item["direct_observation"] else "inferred"
             rows.append(
