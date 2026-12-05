@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import PurePosixPath
 
 from analyzers.constants import TOP_K_SMALL
-from analyzers.domain_discovery import _matching_domains, _tokens
+from analyzers.domain_discovery import matching_domains, tokens
 from analyzers.repository_relevance import classify_path
 from analyzers.technical_onboarding import technical_plan, technical_topics
 from artifacts.business_plan import (
@@ -116,15 +116,15 @@ def _domain_source_locations(model: RepositoryModel) -> dict[str, list[str]]:
         ):
             continue
         parts = path.parts
-        for domain in _matching_domains(item.path):
+        for domain in matching_domains(item.path):
             nearest = min(
                 (len(parts) - index - 2 for index, part in enumerate(parts[:-1])
-                 if domain in _matching_domains(part)),
+                 if domain in matching_domains(part)),
                 default=len(parts),
             )
             candidates.setdefault(domain, []).append((
                 nearest, len(parts),
-                0 if name == "models.py" else 2 if _tokens(path.stem) & {"delete", "remove", "bulk"} else 1,
+                0 if name == "models.py" else 2 if tokens(path.stem) & {"delete", "remove", "bulk"} else 1,
                 item.path,
             ))
     return {
@@ -244,7 +244,7 @@ def _build_module_priorities(
     return sorted(priorities, key=lambda item: (
         -_MODULE_TIER_RANK[item.tier],
         -_IMPACT_RANK[item.business_impact],
-        bool(_tokens(item.name) & _SUPPORTING_MODULE_TOKENS),
+        bool(tokens(item.name) & _SUPPORTING_MODULE_TOKENS),
         item.name.casefold(),
         item.path.casefold(),
     ))

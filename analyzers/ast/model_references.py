@@ -5,7 +5,7 @@ import ast
 from collections import defaultdict
 from pathlib import Path
 
-from analyzers.ast.relationship_resolver import Context, _static_reference
+from analyzers.ast.relationship_resolver import Context, static_reference
 from models.symbols import Relationship, Symbol
 
 
@@ -40,7 +40,7 @@ def discover_model_references(contexts: list[Context]) -> list[Relationship]:
             source = context.by_id.get(scope)
             if not source or source.kind != "class":
                 continue
-            field_type = context.resolve(node.func, scope) if _static_reference(node.func) else ""
+            field_type = context.resolve(node.func, scope) if static_reference(node.func) else ""
             if field_type not in fields:
                 continue
             reference = node.args[0]
@@ -57,7 +57,7 @@ def discover_model_references(contexts: list[Context]) -> list[Relationship]:
                         target_id = matches[0].id
                 elif name.isidentifier():
                     target_id = context.resolve(ast.Name(id=name, ctx=ast.Load()), scope)
-            elif _static_reference(reference):
+            elif static_reference(reference):
                 target_id = context.resolve(reference, scope)
             target = context.by_id.get(target_id)
             if target is None or target.kind != "class":

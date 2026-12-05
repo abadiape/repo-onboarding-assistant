@@ -5,7 +5,7 @@ from analyzers.constants import TOP_K, TOP_K_SMALL
 from models.business_insights import BusinessInsights, DomainImpact
 from models.business_narrative import DomainInteraction, NarrativeWorkflow
 
-_FLOW_ORDER = {
+FLOW_ORDER = {
     name: index for index, name in enumerate((
         "Customer Experience",
         "Catalog",
@@ -21,7 +21,7 @@ _FLOW_ORDER = {
 }
 
 
-def _business_flow(
+def business_flow(
     flow_domains: list[str],
     primary_domains: list[DomainImpact],
     insights: BusinessInsights,
@@ -76,7 +76,7 @@ def _domain_flow_phrase(domain: str, module_detail: str) -> str:
     return f"{activity}{module_detail}"
 
 
-def _domain_interactions(insights: BusinessInsights) -> list[DomainInteraction]:
+def domain_interactions(insights: BusinessInsights) -> list[DomainInteraction]:
     interactions: dict[tuple[str, str], set[str]] = {}
 
     def connect(domains: list[str], reason: str) -> None:
@@ -108,7 +108,7 @@ def _domain_interactions(insights: BusinessInsights) -> list[DomainInteraction]:
     ]
 
 
-def _first_week_plan(
+def first_week_plan(
     domains: list[DomainImpact], workflows: list[NarrativeWorkflow]
 ) -> list[tuple[str, str]]:
     days = [

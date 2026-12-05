@@ -3,7 +3,7 @@ import pytest
 from analyzers import openapi_inventory, repository_scan
 from analyzers.repository_scan import scan_repository
 from analyzers.safe_io import safe_join, safe_read_bytes, safe_read_text
-from analyzers.scan_files import _iter_project_files
+from analyzers.scan_files import iter_project_files
 
 
 @pytest.mark.parametrize("relative", ["../outside.txt", "nested/../../outside.txt"])
@@ -42,7 +42,7 @@ def test_project_file_iteration_skips_symlink_files(tmp_path):
     link = repo / "linked.py"
     link.symlink_to(outside)
 
-    assert link not in list(_iter_project_files(repo))
+    assert link not in list(iter_project_files(repo))
     assert all(item.path != "linked.py" for item in scan_repository(repo).files)
 
 

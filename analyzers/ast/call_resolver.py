@@ -6,7 +6,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 
 from analyzers.ast.parser import Import
-from analyzers.ast.relationship_resolver import Context, _expression, _static_reference
+from analyzers.ast.relationship_resolver import Context, expression, static_reference
 from models.symbols import CallEdge, Relationship, Symbol
 
 
@@ -96,7 +96,7 @@ def discover_calls(
 
     method_cache: dict[tuple[str, str], Symbol | None] = {}
     decorators = {
-        symbol.id: {_expression(item) for item in node.decorator_list}
+        symbol.id: {expression(item) for item in node.decorator_list}
         for context in contexts for node, symbol in context.declarations.items()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
@@ -109,7 +109,7 @@ def discover_calls(
             if not isinstance(statement, ast.Return) or not isinstance(statement.value, ast.Call):
                 continue
             reference = statement.value.func
-            if not _static_reference(reference):
+            if not static_reference(reference):
                 continue
             returned_class = by_id.get(context.resolve(reference, symbol.id))
             if returned_class and returned_class.kind == "class":
@@ -155,7 +155,7 @@ def discover_calls(
                 class_receivers[symbol.id] = (positional_args[0].arg, parent.id, kind)
             for arg in args:
                 annotated = False
-                if arg.annotation and _static_reference(arg.annotation):
+                if arg.annotation and static_reference(arg.annotation):
                     annotation_target = by_id.get(
                         context.resolve(arg.annotation, context.scope[node])
                     )
@@ -186,7 +186,7 @@ def discover_calls(
                 class_ref = value.func if isinstance(value, ast.Call) else (
                     node.annotation if isinstance(node, ast.AnnAssign) and value is None else None
                 )
-                if class_ref is None or not _static_reference(class_ref):
+                if class_ref is None or not static_reference(class_ref):
                     continue
                 class_reference = by_id.get(context.resolve(class_ref, scope))
                 class_id = (
@@ -231,7 +231,7 @@ def discover_calls(
                 target: Symbol | None = None
                 resolution = "unresolved"
                 score = confidence.unresolved
-                if _static_reference(call.func):
+                if static_reference(call.func):
                     target = by_id.get(context.resolve(call.func, scope))
                     if target and target.kind in {"function", "method", "class"}:
                         resolution = "imported" if is_imported(scope, name) else "direct"

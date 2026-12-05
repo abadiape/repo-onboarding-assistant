@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Protocol
 
 from analyzers.constants import MAX_WARNINGS
-from analyzers.ast.relationship_resolver import Context, _expression, _static_reference
+from analyzers.ast.relationship_resolver import Context, expression, static_reference
 from models.symbols import Evidence, Relationship, Symbol
 
 
@@ -37,7 +37,7 @@ def _import_map(context: Context) -> dict[str, set[str]]:
 
 
 def _qualified(context: Context, node: ast.AST) -> str:
-    value = _expression(node)
+    value = expression(node)
     if not value:
         return ""
     head, dot, tail = value.partition(".")
@@ -83,7 +83,7 @@ def _route_id(context: Context, node: ast.AST) -> str:
 
 
 def _endpoint_name(context: Context, node: ast.AST, scope: str) -> str:
-    if _static_reference(node):
+    if static_reference(node):
         return context.resolve(node, scope)
     return f"unresolved:python:{ast.unparse(node)}"
 
@@ -91,7 +91,7 @@ def _endpoint_name(context: Context, node: ast.AST, scope: str) -> str:
 def _resolution_status(context: Context, node: ast.AST, scope: str, target: str) -> str:
     if not target.startswith("unresolved:"):
         return "resolved"
-    name = _expression(node)
+    name = expression(node)
     current: str | None = scope
     while current:
         bindings = context.bindings.get(current, {})
@@ -112,7 +112,7 @@ def _object_status(
     context: Context, receiver: ast.AST,
     objects: dict[tuple[str, str], list[tuple[str, str]]], expected: set[str],
 ) -> str:
-    name = _expression(receiver)
+    name = expression(receiver)
     if not name:
         return "unresolved"
     if "." in name:
@@ -133,7 +133,7 @@ def _module_object_resolution(
     expected: set[str],
 ) -> tuple[str, str, list[str]]:
     if not isinstance(receiver, ast.Attribute) or not isinstance(receiver.value, ast.Name):
-        name = _expression(receiver) or ast.unparse(receiver)
+        name = expression(receiver) or ast.unparse(receiver)
         return f"unresolved:python:{name}", "unresolved", []
 
     scope = context.scope.get(receiver, context.module_id)
@@ -147,7 +147,7 @@ def _module_object_resolution(
                 candidate for candidate in bindings[base_name] if candidate and not candidate.startswith("unresolved:")
             )
             if len(bindings[base_name]) != 1 or "" in bindings[base_name]:
-                return f"unresolved:python:{_expression(receiver)}", "ambiguous", binding_candidates
+                return f"unresolved:python:{expression(receiver)}", "ambiguous", binding_candidates
             break
         symbol = context.by_id.get(current)
         current = symbol.parent_symbol_id if symbol else None
@@ -155,12 +155,12 @@ def _module_object_resolution(
     base_target = context.resolve(receiver.value, scope)
     if base_target.startswith("unresolved:"):
         if len(binding_candidates) > 1:
-            return f"unresolved:python:{_expression(receiver)}", "ambiguous", binding_candidates
-        return f"unresolved:python:{_expression(receiver)}", "unresolved", []
+            return f"unresolved:python:{expression(receiver)}", "ambiguous", binding_candidates
+        return f"unresolved:python:{expression(receiver)}", "unresolved", []
 
     module = context.by_id.get(base_target)
     if module is None or module.kind != "module":
-        return f"unresolved:python:{_expression(receiver)}", "unresolved", []
+        return f"unresolved:python:{expression(receiver)}", "unresolved", []
 
     candidates = sorted(
         object_id
@@ -169,7 +169,7 @@ def _module_object_resolution(
         for object_id, kind in declarations
         if kind in expected
     )
-    name = _expression(receiver)
+    name = expression(receiver)
     if len(candidates) == 1:
         return candidates[0], "resolved", candidates
     if len(candidates) > 1:
@@ -178,7 +178,7 @@ def _module_object_resolution(
 
 
 def _named_receiver(receiver: ast.AST, accepted: set[str], suffixes: tuple[str, ...]) -> bool:
-    name = _expression(receiver).rsplit(".", 1)[-1].lower()
+    name = expression(receiver).rsplit(".", 1)[-1].lower()
     return name in accepted or any(name.endswith(suffix) for suffix in suffixes)
 
 
@@ -187,7 +187,7 @@ def _framework_receiver(
 ) -> bool:
     if _named_receiver(receiver, accepted, suffixes):
         return True
-    binding = _expression(receiver).rsplit(".", 1)[-1]
+    binding = expression(receiver).rsplit(".", 1)[-1]
     for item, _ in context.imports:
         imported_name = item.alias or item.name or item.module.split(".", 1)[0]
         original_name = item.name or item.module.rsplit(".", 1)[-1]
@@ -343,7 +343,7 @@ def _object_endpoint(
     objects: dict[tuple[str, str], list[tuple[str, str]]],
     expected: set[str],
 ) -> str:
-    name = _expression(receiver)
+    name = expression(receiver)
     if not name:
         return f"unresolved:python:{name or ast.unparse(receiver)}"
     if "." in name:
@@ -422,7 +422,7 @@ class FastAPIResolver:
                         "declaration_kind": "route",
                         "route": path,
                         "http_methods": methods,
-                        "receiver": _expression(func.value),
+                        "receiver": expression(func.value),
                         "receiver_resolution_status": receiver_status,
                         "resolution_status": "resolved" if path is not None else "partial",
                     }
@@ -450,8 +450,8 @@ class FastAPIResolver:
                     if dependencies is not None:
                         dependency_expressions.append(("", dependencies))
                 seen_dependencies: set[ast.Call] = set()
-                for parameter, expression in dependency_expressions:
-                    for candidate in ast.walk(expression):
+                for parameter, dependency_expression in dependency_expressions:
+                    for candidate in ast.walk(dependency_expression):
                         if (
                             not isinstance(candidate, ast.Call)
                             or not _qualified(context, candidate.func).startswith("fastapi.")
@@ -470,7 +470,7 @@ class FastAPIResolver:
                             handler.id, provider, "DEPENDS_ON_PROVIDER",
                             0.9 if provider_status == "resolved" else 0.6,
                             context, candidate, self.framework, self.resolver_id, True,
-                            declaration_kind="dependency", provider=_expression(candidate.args[0]),
+                            declaration_kind="dependency", provider=expression(candidate.args[0]),
                             parameter=parameter or None, resolution_status=provider_status,
                         ))
             for node in ast.walk(context.tree):
@@ -494,8 +494,8 @@ class FastAPIResolver:
                         1.0 if application_status == "resolved" and router_status == "resolved" else 0.6
                     ), context, node,
                     self.framework, self.resolver_id, True,
-                    declaration_kind="router_inclusion", receiver=_expression(node.func.value),
-                    included_router=_expression(node.args[0]),
+                    declaration_kind="router_inclusion", receiver=expression(node.func.value),
+                    included_router=expression(node.args[0]),
                     receiver_resolution_status=application_status,
                     prefix=_literal_string(next(
                         (keyword.value for keyword in node.keywords if keyword.arg == "prefix"), None
@@ -548,7 +548,7 @@ class FlaskResolver:
                     )
                     metadata = {
                         "declaration_kind": "route", "route": path,
-                        "http_methods": methods, "receiver": _expression(func.value),
+                        "http_methods": methods, "receiver": expression(func.value),
                         "receiver_resolution_status": receiver_status,
                         "resolution_status": "resolved" if path is not None else "partial",
                     }
@@ -582,14 +582,14 @@ class FlaskResolver:
                 )
                 registration_metadata: dict[str, object] = {
                     "declaration_kind": "blueprint_registration",
-                    "receiver": _expression(node.func.value),
+                    "receiver": expression(node.func.value),
                     "registration_method": "register_blueprint",
                     "resolution_status": blueprint_status,
                     "receiver_resolution_status": application_status,
                     "url_prefix": _literal_string(next(
                         (keyword.value for keyword in node.keywords if keyword.arg == "url_prefix"), None
                     )),
-                    "observed_target": _expression(node.args[0]),
+                    "observed_target": expression(node.args[0]),
                     "resolution_strategy": "local-module-alias-and-framework-object",
                 }
                 if blueprint_status == "ambiguous":
@@ -618,17 +618,17 @@ class DjangoResolver:
 
     def _view_target(self, context: Context, node: ast.AST, scope: str) -> str:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "as_view":
-            return context.resolve(node.func.value, scope) if _static_reference(node.func.value) else f"unresolved:python:{ast.unparse(node.func.value)}"
+            return context.resolve(node.func.value, scope) if static_reference(node.func.value) else f"unresolved:python:{ast.unparse(node.func.value)}"
         if isinstance(node, ast.Call) and _qualified(context, node.func).endswith(".include"):
             if node.args and isinstance(node.args[0], ast.Constant) and isinstance(node.args[0].value, str):
                 matches = [symbol.id for symbol in context.by_id.values()
                            if symbol.kind == "module" and symbol.qualified_name == node.args[0].value]
                 return matches[0] if len(matches) == 1 else f"unresolved:python:{node.args[0].value}"
-            if node.args and _static_reference(node.args[0]):
+            if node.args and static_reference(node.args[0]):
                 target = context.resolve(node.args[0], scope)
                 symbol = context.by_id.get(target)
-                return target if symbol and symbol.kind == "module" else f"unresolved:python:{_expression(node.args[0])}"
-        if _static_reference(node):
+                return target if symbol and symbol.kind == "module" else f"unresolved:python:{expression(node.args[0])}"
+        if static_reference(node):
             return context.resolve(node, scope)
         return f"unresolved:python:{ast.unparse(node)}"
 
@@ -1000,10 +1000,10 @@ class StaticRegistrationResolver:
         return any(
             isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
             and node.func.attr in self.methods
-            and _expression(node.func.value)
+            and expression(node.func.value)
             and any(
-                _expression(node.func.value).rsplit(".", 1)[-1].lower() == part
-                or _expression(node.func.value).rsplit(".", 1)[-1].lower().endswith("_" + part)
+                expression(node.func.value).rsplit(".", 1)[-1].lower() == part
+                or expression(node.func.value).rsplit(".", 1)[-1].lower().endswith("_" + part)
                 for part in receivers
             )
             for context in contexts for node in ast.walk(context.tree)
@@ -1024,7 +1024,7 @@ class StaticRegistrationResolver:
                 if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
                     continue
                 method = node.func.attr
-                receiver = _expression(node.func.value)
+                receiver = expression(node.func.value)
                 if method not in self.methods or not receiver or not node.args:
                     continue
                 receiver_name = receiver.rsplit(".", 1)[-1].lower()
@@ -1034,7 +1034,7 @@ class StaticRegistrationResolver:
                     for part in ("registry", "container", "router")
                 ):
                     for argument in node.args:
-                        if not _static_reference(argument):
+                        if not static_reference(argument):
                             continue
                         target = context.resolve(argument, scope)
                         result.append(Relationship(
@@ -1068,12 +1068,12 @@ class StaticRegistrationResolver:
                         0.9 if binding_status == "resolved" else 0.6, context, node,
                         self.framework, self.resolver_id, True,
                         declaration_kind="binding", receiver=receiver, registration_method=method,
-                        dependency_token=_expression(node.args[0]),
+                        dependency_token=expression(node.args[0]),
                         resolution_status=binding_status,
                     ))
                     continue
                 for argument in node.args:
-                    if not _static_reference(argument):
+                    if not static_reference(argument):
                         continue
                     target = _endpoint_name(context, argument, scope)
                     status = _resolution_status(context, argument, scope, target)
@@ -1090,7 +1090,7 @@ class StaticRegistrationResolver:
                         0.9 if relation_status == "resolved" else 0.6,
                         context, node, self.framework, self.resolver_id, True,
                         declaration_kind="registration", receiver=receiver, registration_method=method,
-                        component=_expression(argument),
+                        component=expression(argument),
                         receiver_resolution_status=receiver_status,
                         resolution_status=relation_status,
                     ))
@@ -1103,13 +1103,13 @@ class StaticRegistrationResolver:
             for node in ast.walk(context.tree):
                 if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
                     continue
-                receiver = _expression(node.func.value).rsplit(".", 1)[-1].lower()
+                receiver = expression(node.func.value).rsplit(".", 1)[-1].lower()
                 if node.func.attr not in self.methods or not any(
                     receiver == name or receiver.endswith("_" + name) for name in receivers
                 ):
                     continue
                 arguments = node.args[:2] if node.func.attr == "bind" else node.args
-                if arguments and all(_static_reference(argument) for argument in arguments):
+                if arguments and all(static_reference(argument) for argument in arguments):
                     continue
                 evidence = context.evidence(node, self.resolver_id)
                 warnings.append({

@@ -79,13 +79,3 @@ def read_json_cached(path: Path, context: ScanContext | None = None) -> dict[str
     except (OSError, ValueError) as exc:
         logger.debug("Unreadable or invalid JSON %s: %s", path, exc)
         return {}
-
-
-def _read_text(
-    path: Path, limit: int = READ_TEXT_LIMIT, context: ScanContext | None = None
-) -> str:
-    return read_text_cached(path, limit, context)
-
-
-def _read_json(path: Path, context: ScanContext | None = None) -> dict[str, Any]:
-    return read_json_cached(path, context)

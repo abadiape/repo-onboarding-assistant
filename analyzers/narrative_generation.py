@@ -5,10 +5,10 @@ from __future__ import annotations
 
 from analyzers.constants import TOP_K, TOP_K_SMALL
 from analyzers.narrative_workflows import (
-    _FLOW_ORDER,
-    _business_flow,
-    _domain_interactions,
-    _first_week_plan,
+    FLOW_ORDER,
+    business_flow,
+    domain_interactions,
+    first_week_plan,
 )
 from analyzers.technical_onboarding import repository_purpose
 from artifacts.narrative_business_reports import (
@@ -83,7 +83,7 @@ def generate_business_narrative(
         flow_domain_names.update(capability.domains)
     flow_domains = sorted(
         flow_domain_names,
-        key=lambda name: (_FLOW_ORDER.get(name, len(_FLOW_ORDER)), name.casefold()),
+        key=lambda name: (FLOW_ORDER.get(name, len(FLOW_ORDER)), name.casefold()),
     )
 
     workflows = [
@@ -102,10 +102,10 @@ def generate_business_narrative(
     purpose = _repository_interpretation(
         architecture, primary_domains, customizations
     )
-    business_flow = _business_flow(
+    flow_text = business_flow(
         flow_domains, primary_domains, insights
     )
-    first_week = _first_week_plan(primary_domains, workflows)
+    first_week = first_week_plan(primary_domains, workflows)
     return BusinessNarrative(
         system_name=architecture.system_name,
         system_purpose=purpose,
@@ -114,7 +114,7 @@ def generate_business_narrative(
             capability.name for capability in actionable_capabilities
         ],
         primary_domains=primary_domains,
-        domain_interactions=_domain_interactions(insights),
+        domain_interactions=domain_interactions(insights),
         differentiators=_repository_differentiators(
             domains, primary_domains, insights
         ),
@@ -123,7 +123,7 @@ def generate_business_narrative(
             key=lambda item: (-len(item.modules), item.name.casefold()),
         )[:TOP_K],
         narrative_insights=_narrative_insights(primary_domains, insights),
-        business_flow=business_flow,
+        business_flow=flow_text,
         notable_patterns=architecture.detected_patterns[:TOP_K],
         customizations=customizations,
         workflows=workflows,

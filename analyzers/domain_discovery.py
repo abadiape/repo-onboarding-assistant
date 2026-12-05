@@ -8,10 +8,10 @@ from pathlib import Path
 
 from analyzers.constants import MAX_TEXT_BYTES, TOP_K, TOP_K_SMALL
 from analyzers.domain_rules import (
-    _CAPABILITY_DOMAINS,
-    _CAPABILITY_RULES,
-    _DOMAIN_RULES,
-    _HIGH_VALUE_DOMAINS,
+    CAPABILITY_DOMAINS,
+    CAPABILITY_RULES,
+    DOMAIN_RULES,
+    HIGH_VALUE_DOMAINS,
 )
 from analyzers.safe_io import safe_join, safe_read_text
 from analyzers.repository_relevance import (
@@ -46,17 +46,17 @@ _MAX_EVIDENCE_FILES = 12
 
 
 
-def _tokens(value: str) -> set[str]:
+def tokens(value: str) -> set[str]:
     separated = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1 \2", value)
     separated = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", separated)
     return set(re.findall(r"[a-z0-9]+", separated.casefold()))
 
 
-def _matching_domains(value: str) -> set[str]:
-    tokens = _tokens(value)
+def matching_domains(value: str) -> set[str]:
+    token_set = tokens(value)
     return {
-        name for name, rule in _DOMAIN_RULES.items()
-        if tokens.intersection(rule["keywords"])
+        name for name, rule in DOMAIN_RULES.items()
+        if token_set.intersection(rule["keywords"])
     }
 
 
@@ -67,8 +67,8 @@ def _custom_modules(areas: list[RepositoryArea]) -> list[CustomModule]:
             continue
         parts = area.path.split("/")
         owner = parts[-2] if area.kind == "custom module" and len(parts) > 3 else None
-        domains = _matching_domains(area.name + " " + area.path)
-        priority = "high" if domains & _HIGH_VALUE_DOMAINS else "medium"
+        domains = matching_domains(area.name + " " + area.path)
+        priority = "high" if domains & HIGH_VALUE_DOMAINS else "medium"
         modules.append(CustomModule(area.name, area.path, area.kind, owner, priority))
     return sorted(modules, key=lambda item: (item.path.casefold(), item.name.casefold()))
 
@@ -125,28 +125,28 @@ def analyze_domains(
 
     evidence_by_domain: dict[str, set[str]] = {}
     modules_by_domain: dict[str, set[str]] = {}
-    documentation_domains = _matching_domains(docs)
+    documentation_domains = matching_domains(docs)
     for name in documentation_domains:
         matched_paths = {
-            path for path, content in documents if name in _matching_domains(content)
+            path for path, content in documents if name in matching_domains(content)
         }
-        if name in _matching_domains(model.readme_summary):
+        if name in matching_domains(model.readme_summary):
             matched_paths.add("Repository description")
         evidence_by_domain.setdefault(name, set()).update(
             matched_paths or ["Repository documentation"]
         )
     for module in modules:
-        for name in _matching_domains(module.name + " " + module.path):
+        for name in matching_domains(module.name + " " + module.path):
             modules_by_domain.setdefault(name, set()).add(module.name)
             evidence_by_domain.setdefault(name, set()).add(module.path)
     for path in source_paths:
-        for name in _matching_domains(path):
+        for name in matching_domains(path):
             evidence_by_domain.setdefault(name, set()).add(path)
 
     integrations = []
     for integration_name in architecture.external_dependencies if architecture else []:
-        integration_domains = _matching_domains(integration_name)
-        priority = "high" if integration_domains & _HIGH_VALUE_DOMAINS else "medium"
+        integration_domains = matching_domains(integration_name)
+        priority = "high" if integration_domains & HIGH_VALUE_DOMAINS else "medium"
         evidence = ["Inferred external dependency in Architecture Discovery."]
         integrations.append(BusinessIntegration(
             name=integration_name,
@@ -165,10 +165,10 @@ def analyze_domains(
         related_integrations = any(name in integration.domains for integration in integrations)
         priority = (
             "high" if related_modules or (
-                related_integrations and name in _HIGH_VALUE_DOMAINS
+                related_integrations and name in HIGH_VALUE_DOMAINS
             ) else "medium" if has_docs or related_integrations else "low"
         )
-        responsibility = _DOMAIN_RULES[name]["responsibility"]
+        responsibility = DOMAIN_RULES[name]["responsibility"]
         assert isinstance(responsibility, str)
         domains.append(BusinessDomain(
             name=name,
@@ -190,18 +190,18 @@ def analyze_domains(
         + source_paths
         + [item.name for item in integrations]
     )
-    all_tokens = _tokens(all_names)
+    all_tokens = tokens(all_names)
     capabilities = []
-    for name, keywords in _CAPABILITY_RULES.items():
+    for name, keywords in CAPABILITY_RULES.items():
         matched = all_tokens & keywords
         if not matched:
             continue
         related_domains = sorted(
-            _CAPABILITY_DOMAINS[name] & {item.name for item in domains}
+            CAPABILITY_DOMAINS[name] & {item.name for item in domains}
         )
         related_modules = sorted({
             module.name for module in modules
-            if _tokens(module.name + " " + module.path) & keywords
+            if tokens(module.name + " " + module.path) & keywords
         }, key=str.casefold)
         capability_priority = (
             "high" if related_modules or integration_domains.intersection(related_domains)
@@ -216,9 +216,9 @@ def analyze_domains(
                 *[module.path for module in modules if module.name in related_modules],
                 *[
                     path for path, content in documents
-                    if _tokens(content) & keywords
+                    if tokens(content) & keywords
                 ],
-                *(["Repository description"] if _tokens(model.readme_summary) & keywords else []),
+                *(["Repository description"] if tokens(model.readme_summary) & keywords else []),
             }, key=str.casefold)[:8],
         ))
     capabilities.sort(key=lambda item: (

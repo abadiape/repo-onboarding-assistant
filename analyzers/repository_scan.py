@@ -11,38 +11,38 @@ from analyzers.analyzers import DEFAULT_ANALYZERS, Analyzer, enrich_repository_m
 from analyzers.api_inventory import collect_api_inventory
 from analyzers.ast import collect_symbols
 from analyzers.scan_dependencies import (
-    _collect_dependencies,
-    _collect_locked_dependencies,
+    collect_dependencies,
+    collect_locked_dependencies,
 )
 from analyzers.constants import MAX_FILES, MAX_TOTAL_BYTES
 from analyzers.scan_files import EXTENSION_TO_LANGUAGE as EXTENSION_TO_LANGUAGE
 from analyzers.scan_files import IGNORED_DIRS as IGNORED_DIRS
 from analyzers.scan_files import (
-    _collect_directories,
-    _collect_repository_files,
-    _iter_project_files,
+    collect_directories,
+    collect_repository_files,
+    iter_project_files,
 )
-from analyzers.scan_io import ScanContext, _read_json, active_scan_context
+from analyzers.scan_io import ScanContext, read_json_cached, active_scan_context
 from analyzers.scan_onboarding import CI_CD_PATTERNS as CI_CD_PATTERNS
 from analyzers.scan_onboarding import IMPORTANT_FILENAMES as IMPORTANT_FILENAMES
 from analyzers.scan_onboarding import SETUP_GUIDE_FILENAMES as SETUP_GUIDE_FILENAMES
 from analyzers.scan_onboarding import (
-    _collect_ci_cd_files,
-    _collect_ci_commands,
-    _collect_entry_points,
-    _collect_important_files,
-    _collect_onboarding_docs,
-    _detect_patterns,
-    _extract_documented_setup_commands,
-    _extract_readme_summary,
+    collect_ci_cd_files,
+    collect_ci_commands,
+    collect_entry_points,
+    collect_important_files,
+    collect_onboarding_docs,
+    detect_patterns,
+    extract_documented_setup_commands,
+    extract_readme_summary,
 )
 from analyzers.scan_tooling import (
-    _build_instructions,
-    _detect_build_tools,
-    _detect_languages,
-    _detect_package_managers,
-    _detect_test_frameworks,
-    _test_instructions,
+    build_instructions as make_build_instructions,
+    detect_build_tools,
+    detect_languages,
+    detect_package_managers,
+    detect_test_frameworks,
+    test_instructions as make_test_instructions,
 )
 from models.models import RepositoryModel
 
@@ -80,7 +80,7 @@ def _scan_with_context(
     file_count = 0
     total_bytes = 0
     budget_exceeded = False
-    for file_path in _iter_project_files(root, skipped_symlinks):
+    for file_path in iter_project_files(root, skipped_symlinks):
         try:
             file_size = file_path.stat().st_size
         except OSError:
@@ -95,23 +95,23 @@ def _scan_with_context(
 
     package_json: dict = {}
     if "package.json" in files_by_name:
-        package_json = _read_json(files_by_name["package.json"][0])
+        package_json = read_json_cached(files_by_name["package.json"][0])
 
-    languages = _detect_languages(root, files_by_name)
-    onboarding_docs, setup_guides = _collect_onboarding_docs(root, files_by_name)
-    documented_setup_commands = _extract_documented_setup_commands(
+    languages = detect_languages(root, files_by_name)
+    onboarding_docs, setup_guides = collect_onboarding_docs(root, files_by_name)
+    documented_setup_commands = extract_documented_setup_commands(
         root, onboarding_docs
     )
 
-    directories = _collect_directories(root)
+    directories = collect_directories(root)
     top_level_directories = [
         path for path in directories if len(Path(path).parts) == 1
     ]
 
-    ci_cd_files = _collect_ci_cd_files(root, files_by_name)
-    build_instructions = _build_instructions(root, files_by_name, package_json)
-    test_instructions = _test_instructions(package_json, files_by_name)
-    readme_summary = _extract_readme_summary(root, files_by_name)
+    ci_cd_files = collect_ci_cd_files(root, files_by_name)
+    build_instructions = make_build_instructions(root, files_by_name, package_json)
+    test_instructions = make_test_instructions(package_json, files_by_name)
+    readme_summary = extract_readme_summary(root, files_by_name)
     spec_files = [
         path
         for paths in files_by_name.values()
@@ -144,22 +144,22 @@ def _scan_with_context(
         root_path=str(root),
         readme_summary=readme_summary,
         languages=languages,
-        dependencies=_collect_dependencies(root, files_by_name),
-        locked_dependencies=_collect_locked_dependencies(root, files_by_name),
+        dependencies=collect_dependencies(root, files_by_name),
+        locked_dependencies=collect_locked_dependencies(root, files_by_name),
         directories=directories,
-        files=_collect_repository_files(root, files_by_name, ci_cd_files),
-        detected_patterns=_detect_patterns(files_by_name, ci_cd_files),
-        package_managers=_detect_package_managers(files_by_name),
-        build_tools=_detect_build_tools(files_by_name),
-        test_frameworks=_detect_test_frameworks(root, files_by_name, package_json),
-        important_files=_collect_important_files(root, files_by_name),
+        files=collect_repository_files(root, files_by_name, ci_cd_files),
+        detected_patterns=detect_patterns(files_by_name, ci_cd_files),
+        package_managers=detect_package_managers(files_by_name),
+        build_tools=detect_build_tools(files_by_name),
+        test_frameworks=detect_test_frameworks(root, files_by_name, package_json),
+        important_files=collect_important_files(root, files_by_name),
         onboarding_docs=onboarding_docs,
         setup_guides=setup_guides,
         documented_setup_commands=documented_setup_commands,
         ci_cd_files=ci_cd_files,
-        ci_commands=_collect_ci_commands(root, ci_cd_files),
+        ci_commands=collect_ci_commands(root, ci_cd_files),
         top_level_directories=top_level_directories,
-        entry_points=_collect_entry_points(root, files_by_name),
+        entry_points=collect_entry_points(root, files_by_name),
         build_instructions=build_instructions,
         test_instructions=test_instructions,
         api_inventory=api_inventory,

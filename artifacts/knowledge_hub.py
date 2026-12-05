@@ -730,3 +730,25 @@ def render_knowledge_hub_html(hub: dict[str, Any]) -> str:
     from artifacts.hub_sections.renderer import render_hub_html
 
     return render_hub_html(hub)
+
+
+RELATIONSHIP_DISPLAY_LIMIT = _RELATIONSHIP_DISPLAY_LIMIT
+api_parameters = _api_parameters
+architecture_layer_card = _architecture_layer_card
+architecture_learning_step = _architecture_learning_step
+architecture_observations = _architecture_observations
+artifact_size_cell = _artifact_size_cell
+confidence_badge = _confidence_badge
+diagram = _diagram
+distinct_representative_flows = _distinct_representative_flows
+escape_html = _e
+entry_route = _entry_route
+evidence_summary = _evidence_summary
+example_locations = _example_locations
+execution_flow_cards = _execution_flow_cards
+framework_relationship_groups = _framework_relationship_groups
+large_artifact_warning = _large_artifact_warning
+html_list = _list
+relationship_limit_notice = _relationship_limit_notice
+representative_path = _representative_path
+source_location_list = _source_location_list
