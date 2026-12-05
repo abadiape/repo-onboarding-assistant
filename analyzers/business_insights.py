@@ -29,7 +29,13 @@ from models.architecture_model import ArchitectureModel
 from models.business_insights import BusinessInsights as BusinessInsights
 from models.business_insights import DomainImpact as DomainImpact
 from models.business_insights import ModulePriority as ModulePriority
-from models.domain_discovery import BusinessCapability, DomainDiscovery
+from models.domain_discovery import (
+    BusinessCapability,
+    BusinessDomain,
+    BusinessIntegration,
+    CustomModule,
+    DomainDiscovery,
+)
 from models.models import RepositoryModel
 from models.repository_archetype import ArchetypeResult, RepositoryArchetype
 
@@ -127,140 +133,131 @@ def _domain_source_locations(model: RepositoryModel) -> dict[str, list[str]]:
     }
 
 
-def analyze_business_insights(
-    architecture: ArchitectureModel, domains: DomainDiscovery,
-    archetype: ArchetypeResult | None = None, model: RepositoryModel | None = None,
-) -> BusinessInsights:
-    """Score evidence-backed domain value and rank custom modules for onboarding."""
-    if archetype is not None and archetype.archetype != RepositoryArchetype.BUSINESS_APPLICATION:
-        if model is None:
-            raise ValueError("A repository model is required for technical onboarding insights")
-        topics = technical_topics(model, archetype.archetype)
-        plan = technical_plan(archetype.archetype, topics, architecture.public_api_entry_points, model=model)
-        return BusinessInsights(
-            frameworks=architecture.frameworks,
-            learning_plan=plan,
-            technical_topics=[asdict(topic) for topic in topics],
-            recommendations=[step["detail"] for step in plan],
+def _related_integrations(
+    domain: BusinessDomain, integrations: list[BusinessIntegration], names: set[str]
+) -> list[str]:
+    return [
+        item.name for item in integrations
+        if domain.name in item.domains and item.name.casefold() in names
+    ]
+
+
+def _domain_scoring(
+    domain: BusinessDomain, related_integrations: list[str]
+) -> tuple[int, str, str, str]:
+    source_count = sum(
+        PurePosixPath(evidence).suffix.casefold() in _SOURCE_SUFFIXES
+        for evidence in domain.evidence
+    )
+    direct = bool(domain.modules or related_integrations or source_count)
+    impact = _DOMAIN_IMPACTS.get(domain.name, "Medium") if direct else "Low"
+    importance = (
+        "Very High" if impact in {"Critical", "High"} and domain.modules
+        else "High" if impact in {"Critical", "High"} or domain.modules or related_integrations
+        else "Medium" if impact == "Medium" else "Low"
+    )
+    rationale = _DOMAIN_RATIONALES.get(
+        domain.name, "This business area may shape customer-facing or operational behavior."
+    )
+    if not direct:
+        rationale = (
+            "This term appears in documentation, but no matching custom module, "
+            "source path, or configured integration was found."
         )
-    architecture_integrations = {
-        item.casefold() for item in architecture.external_dependencies
-    }
-    domain_impacts = []
-    for business_domain in domains.domains:
-        related_integrations = [
-            item.name for item in domains.integrations
-            if business_domain.name in item.domains
-            and item.name.casefold() in architecture_integrations
-        ]
-        source_evidence_count = sum(
-            PurePosixPath(evidence).suffix.casefold() in _SOURCE_SUFFIXES
-            for evidence in business_domain.evidence
+    return source_count, impact, importance, rationale
+
+
+def _make_domain_impact(
+    domain: BusinessDomain, related_integrations: list[str]
+) -> DomainImpact:
+    source_count, impact, importance, rationale = _domain_scoring(domain, related_integrations)
+    return DomainImpact(
+        name=domain.name,
+        confidence=_domain_confidence(
+            bool(domain.evidence), source_count, len(domain.modules), len(related_integrations)
+        ),
+        business_impact=impact,
+        onboarding_importance=importance,
+        rationale=rationale,
+        modules=sorted(domain.modules, key=str.casefold),
+        integrations=sorted(related_integrations, key=str.casefold),
+        description=" ".join(domain.responsibilities) or "No responsibility was inferred.",
+    )
+
+
+def _build_domain_impacts(
+    domains: DomainDiscovery, architecture_integrations: set[str]
+) -> list[DomainImpact]:
+    impacts = [
+        _make_domain_impact(
+            domain, _related_integrations(domain, domains.integrations, architecture_integrations)
         )
-        has_direct_evidence = bool(
-            business_domain.modules or related_integrations or source_evidence_count
-        )
-        impact = (
-            _DOMAIN_IMPACTS.get(business_domain.name, "Medium")
-            if has_direct_evidence else "Low"
-        )
-        importance = (
-            "Very High" if impact in {"Critical", "High"} and business_domain.modules
-            else "High" if (
-                impact in {"Critical", "High"} or business_domain.modules or related_integrations
-            )
-            else "Medium" if impact == "Medium" else "Low"
-        )
-        rationale = _DOMAIN_RATIONALES.get(
-            business_domain.name,
-            "This business area may shape customer-facing or operational behavior.",
-        )
-        if not has_direct_evidence:
-            rationale = (
-                "This term appears in documentation, but no matching custom module, "
-                "source path, or configured integration was found."
-            )
-        domain_impacts.append(DomainImpact(
-            name=business_domain.name,
-            confidence=_domain_confidence(
-                bool(business_domain.evidence),
-                source_evidence_count,
-                len(business_domain.modules),
-                len(related_integrations),
-            ),
-            business_impact=impact,
-            onboarding_importance=importance,
-            rationale=rationale,
-            modules=sorted(business_domain.modules, key=str.casefold),
-            integrations=sorted(related_integrations, key=str.casefold),
-            description=(
-                " ".join(business_domain.responsibilities) or "No responsibility was inferred."
-            ),
-        ))
-    domain_impacts.sort(key=lambda item: (
+        for domain in domains.domains
+    ]
+    return sorted(impacts, key=lambda item: (
         -_IMPORTANCE_RANK[item.onboarding_importance],
         -_IMPACT_RANK[item.business_impact],
         _DOMAIN_ORDER.get(item.name, len(_DOMAIN_ORDER)),
         item.name.casefold(),
     ))
-    impact_by_name = {item.name: item for item in domain_impacts}
 
-    module_priorities = []
-    for module in domains.custom_modules:
-        owners = [
-            impact_by_name[domain_name]
-            for domain_name in impact_by_name
-            if module.name in impact_by_name[domain_name].modules
-        ]
+
+def _make_module_priority(
+    module: CustomModule, owners: list[DomainImpact]
+) -> ModulePriority:
+    domain_names = [item.name for item in owners]
+    impact = owners[0].business_impact if owners else "Low"
+    confidence = max((item.confidence for item in owners), default=0.35)
+    tier = (
+        "Business Critical"
+        if impact in {"Critical", "High"} and owners[0].onboarding_importance == "Very High"
+        else "Important" if owners else "Supporting"
+    )
+    rationale = (
+        "; ".join(f"Name or path matched to {item.name}: {item.rationale}" for item in owners[:2])
+        if owners else "No business-domain match was inferred from the module name or path."
+    )
+    recommendation = (
+        f"Study this module before changing {owners[0].name} workflows; "
+        "confirm its role with a maintainer."
+        if owners else
+        "Inspect its source and configuration when relevant; confirm its role with a maintainer."
+    )
+    return ModulePriority(
+        module.name, module.path, tier, confidence, impact, domain_names, rationale, recommendation
+    )
+
+
+def _build_module_priorities(
+    modules: list[CustomModule], impacts: list[DomainImpact]
+) -> list[ModulePriority]:
+    priorities = []
+    for module in modules:
+        owners = [item for item in impacts if module.name in item.modules]
         owners.sort(key=lambda item: (
             -_IMPORTANCE_RANK[item.onboarding_importance],
             -_IMPACT_RANK[item.business_impact],
             _DOMAIN_ORDER.get(item.name, len(_DOMAIN_ORDER)),
             item.name.casefold(),
         ))
-        domain_names = [item.name for item in owners]
-        impact = owners[0].business_impact if owners else "Low"
-        confidence = max((item.confidence for item in owners), default=0.35)
-        if impact in {"Critical", "High"} and owners[0].onboarding_importance == "Very High":
-            tier = "Business Critical"
-        elif owners:
-            tier = "Important"
-        else:
-            tier = "Supporting"
-        rationale = (
-            "; ".join(
-                f"Name or path matched to {item.name}: {item.rationale}"
-                for item in owners[:2]
-            )
-            if owners else
-            "No business-domain match was inferred from the module name or path."
-        )
-        module_priorities.append(ModulePriority(
-            name=module.name,
-            path=module.path,
-            tier=tier,
-            confidence=confidence,
-            business_impact=impact,
-            domains=domain_names,
-            rationale=rationale,
-            recommendation=(
-                f"Study this module before changing {owners[0].name} workflows; "
-                "confirm its role with a maintainer."
-                if owners else
-                "Inspect its source and configuration when relevant; confirm its role with a maintainer."
-            ),
-        ))
-    module_priorities.sort(key=lambda item: (
+        priorities.append(_make_module_priority(module, owners))
+    return sorted(priorities, key=lambda item: (
         -_MODULE_TIER_RANK[item.tier],
         -_IMPACT_RANK[item.business_impact],
         bool(_tokens(item.name) & _SUPPORTING_MODULE_TOKENS),
         item.name.casefold(),
         item.path.casefold(),
     ))
-    source_locations = _domain_source_locations(model) if model else {}
-    for domain in domain_impacts:
+
+
+def _assign_domain_learning_paths(
+    impacts: list[DomainImpact],
+    modules: list[ModulePriority],
+    source_locations: dict[str, list[str]],
+) -> None:
+    for domain in impacts:
         domain.learning_order = list(dict.fromkeys(
-            item.name for item in module_priorities if domain.name in item.domains
+            item.name for item in modules if domain.name in item.domains
         ))
         domain.starting_module = next(iter(domain.learning_order), None)
         if not domain.starting_module:
@@ -280,103 +277,151 @@ def analyze_business_insights(
                 "No starting module was identified; ask a maintainer where to trace this workflow."
             )
 
-    # Give the first representative of each important domain a place before
-    # listing additional modules from the same domain.
-    representatives = []
-    seen_paths = set()
-    for domain in domain_impacts:
+
+def _prioritize_representative_modules(
+    impacts: list[DomainImpact], modules: list[ModulePriority]
+) -> list[ModulePriority]:
+    representatives: list[ModulePriority] = []
+    seen_paths: set[str] = set()
+    for domain in impacts:
         if domain.onboarding_importance not in {"Very High", "High"}:
             continue
-        representative = next(
-            (item for item in module_priorities
-             if domain.name in item.domains and item.path not in seen_paths),
+        item = next(
+            (module for module in modules
+             if domain.name in module.domains and module.path not in seen_paths),
             None,
         )
-        if representative:
-            representatives.append(representative)
-            seen_paths.add(representative.path)
-    module_priorities = representatives + [
-        item for item in module_priorities if item.path not in seen_paths
+        if item:
+            representatives.append(item)
+            seen_paths.add(item.path)
+    return representatives + [item for item in modules if item.path not in seen_paths]
+
+
+def _capability_priority(
+    capability: BusinessCapability, impacts: dict[str, DomainImpact]
+) -> str:
+    if capability.modules or any(
+        impacts.get(name)
+        and impacts[name].onboarding_importance in {"Very High", "High"}
+        for name in capability.domains
+    ):
+        return "high"
+    if any(
+        impacts.get(name) and impacts[name].business_impact == "Medium"
+        for name in capability.domains
+    ):
+        return "medium"
+    return "low"
+
+
+def _build_capabilities(
+    capabilities: list[BusinessCapability], impacts: list[DomainImpact]
+) -> list[BusinessCapability]:
+    impact_by_name = {item.name: item for item in impacts}
+    rank = {"high": 0, "medium": 1, "low": 2}
+    result = [
+        BusinessCapability(
+            name=item.name, domains=item.domains, modules=item.modules, evidence=item.evidence,
+            priority=_capability_priority(item, impact_by_name),
+        )
+        for item in capabilities
     ]
-    capability_rank = {"high": 0, "medium": 1, "low": 2}
-    capabilities = sorted(
-        [
-            BusinessCapability(
-                name=capability.name,
-                domains=capability.domains,
-                modules=capability.modules,
-                evidence=capability.evidence,
-                priority=(
-                    "high" if capability.modules or any(
-                        impact_by_name.get(name)
-                        and impact_by_name[name].onboarding_importance in {"Very High", "High"}
-                        for name in capability.domains
-                    )
-                    else "medium" if any(
-                        impact_by_name.get(name)
-                        and impact_by_name[name].business_impact == "Medium"
-                        for name in capability.domains
-                    )
-                    else "low"
-                ),
-            )
-            for capability in domains.capabilities
-        ],
-        key=lambda item: (capability_rank.get(item.priority, 3), item.name.casefold()),
+    return sorted(result, key=lambda item: (rank.get(item.priority, 3), item.name.casefold()))
+
+
+def _critical_integration(
+    item: BusinessIntegration, architecture_integrations: set[str],
+    impacts: dict[str, DomainImpact],
+) -> dict[str, str | list[str]] | None:
+    if item.name.casefold() not in architecture_integrations:
+        return None
+    related = [name for name in item.domains if name in impacts]
+    priority = (
+        "Business Critical"
+        if any(impacts[name].business_impact in {"Critical", "High"} for name in related)
+        else "Important" if related else "Supporting"
     )
+    if priority != "Business Critical":
+        return None
+    return {
+        "name": item.name, "priority": priority, "domains": related,
+        "ownership_boundary": item.ownership_boundary,
+    }
 
-    critical_integrations: list[dict[str, str | list[str]]] = []
-    for integration in domains.integrations:
-        if integration.name.casefold() not in architecture_integrations:
+
+def _build_critical_integrations(
+    integrations: list[BusinessIntegration], architecture_integrations: set[str],
+    impacts: list[DomainImpact],
+) -> list[dict[str, str | list[str]]]:
+    impact_by_name = {item.name: item for item in impacts}
+    return [
+        result for item in integrations
+        if (result := _critical_integration(item, architecture_integrations, impact_by_name))
+    ]
+
+
+def _recommendations(
+    impacts: list[DomainImpact], capabilities: list[BusinessCapability]
+) -> list[str]:
+    result = []
+    for domain in impacts:
+        if domain.onboarding_importance not in {"Very High", "High"}:
             continue
-        related_domains = [
-            domain for domain in integration.domains if domain in impact_by_name
-        ]
-        integration_priority = (
-            "Business Critical"
-            if any(impact_by_name[name].business_impact in {"Critical", "High"} for name in related_domains)
-            else "Important" if related_domains else "Supporting"
+        modules = ", ".join(domain.learning_order[:TOP_K_SMALL])
+        integrations = ", ".join(domain.integrations[:2])
+        focus = "; ".join(
+            part for part in (
+                f"review {modules}" if modules else "",
+                f"trace {integrations}" if integrations else "",
+            ) if part
         )
-        if integration_priority == "Business Critical":
-            critical_integrations.append({
-                "name": integration.name,
-                "priority": integration_priority,
-                "domains": related_domains,
-                "ownership_boundary": integration.ownership_boundary,
-            })
-
-    recommendations = []
-    for domain in domain_impacts:
-        if domain.onboarding_importance in {"Very High", "High"}:
-            modules = ", ".join(domain.learning_order[:TOP_K_SMALL])
-            integrations = ", ".join(domain.integrations[:2])
-            focus = "; ".join(
-                part for part in (
-                    f"review {modules}" if modules else "",
-                    f"trace {integrations}" if integrations else "",
-                ) if part
-            )
-            recommendations.append(
-                f"Prioritize {domain.name}{': ' + focus if focus else ''}."
-            )
-    for capability in [item for item in capabilities if item.priority != "low"][:TOP_K_SMALL]:
-        recommendations.append(
-            f"Trace {capability.name} across "
-            f"{', '.join(capability.domains) or 'its inferred application boundaries'}."
-        )
-    if not recommendations:
-        recommendations.append(
-            "Start with the README and ask a maintainer which business workflows are most active."
-        )
-    recommendations.append(
+        result.append(f"Prioritize {domain.name}{': ' + focus if focus else ''}.")
+    result.extend(
+        f"Trace {item.name} across "
+        f"{', '.join(item.domains) or 'its inferred application boundaries'}."
+        for item in [cap for cap in capabilities if cap.priority != "low"][:TOP_K_SMALL]
+    )
+    if not result:
+        result.append("Start with the README and ask a maintainer which business workflows are most active.")
+    result.append(
         "Treat impact and confidence as heuristic signals; confirm critical paths and ownership with maintainers."
     )
+    return result
 
+
+def _technical_insights(
+    architecture: ArchitectureModel, archetype: ArchetypeResult, model: RepositoryModel | None
+) -> BusinessInsights:
+    if model is None:
+        raise ValueError("A repository model is required for technical onboarding insights")
+    topics = technical_topics(model, archetype.archetype)
+    plan = technical_plan(archetype.archetype, topics, architecture.public_api_entry_points, model=model)
     return BusinessInsights(
-        domain_impacts=domain_impacts,
-        capabilities=capabilities,
-        ranked_modules=module_priorities,
-        critical_integrations=critical_integrations,
-        recommendations=recommendations,
+        frameworks=architecture.frameworks,
+        learning_plan=plan,
+        technical_topics=[asdict(topic) for topic in topics],
+        recommendations=[step["detail"] for step in plan],
+    )
+
+
+def analyze_business_insights(
+    architecture: ArchitectureModel, domains: DomainDiscovery,
+    archetype: ArchetypeResult | None = None, model: RepositoryModel | None = None,
+) -> BusinessInsights:
+    """Score evidence-backed domain value and rank custom modules for onboarding."""
+    if archetype and archetype.archetype != RepositoryArchetype.BUSINESS_APPLICATION:
+        return _technical_insights(architecture, archetype, model)
+    configured = {item.casefold() for item in architecture.external_dependencies}
+    impacts = _build_domain_impacts(domains, configured)
+    modules = _build_module_priorities(domains.custom_modules, impacts)
+    _assign_domain_learning_paths(
+        impacts, modules, _domain_source_locations(model) if model else {}
+    )
+    modules = _prioritize_representative_modules(impacts, modules)
+    capabilities = _build_capabilities(domains.capabilities, impacts)
+    critical = _build_critical_integrations(domains.integrations, configured, impacts)
+    return BusinessInsights(
+        domain_impacts=impacts, capabilities=capabilities, ranked_modules=modules,
+        critical_integrations=critical, recommendations=_recommendations(impacts, capabilities),
         frameworks=architecture.frameworks,
     )
