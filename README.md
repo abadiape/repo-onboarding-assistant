@@ -137,6 +137,9 @@ The Knowledge Hub is the main human-facing entry point. It brings together:
 
 Entry points, learning-path items, and source evidence are presented as
 readable, individually separated entries where available.
+Architectural layer cards show two components initially, with additional
+components available through an expandable control. With JavaScript enabled,
+expanded lists can also be collapsed from the bottom.
 
 The hub works as an offline HTML file. The separate dashboard uses a CDN to
 render Mermaid diagrams; its diagram source remains available offline.

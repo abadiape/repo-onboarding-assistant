@@ -8,9 +8,9 @@ import textwrap
 from typing import Any
 from urllib.parse import quote
 
-from analyzers.constants import TOP_K
 from analyzers.route_display import is_django_regex_route, readable_django_pattern
 from artifacts.escaping import escape_html as _e
+from artifacts.redaction import redact_payload
 from artifacts.escaping import inline_code
 from artifacts.hub_data import build_knowledge_hub as build_knowledge_hub
 from artifacts.labels import framework_label as framework_label
@@ -19,6 +19,7 @@ from artifacts.labels import relationship_label
 
 _RELATIONSHIP_DISPLAY_LIMIT = 100
 _LAYER_COMPONENT_LIMIT = 100
+_LAYER_PREVIEW_LIMIT = 2
 _LARGE_ARTIFACT_BYTES = 25 * 1024 * 1024
 
 
@@ -124,10 +125,14 @@ def _architecture_layer_card(
         + (f" Example: {item['locations'][0]}." if item.get("locations") else "")
         for item in members
     )
+    redacted_generated_description, _ = redact_payload(generated_description)
     if (
         not members
         or len(members) != len(ids)
-        or layer["description"] != generated_description
+        or layer["description"] not in {
+            generated_description,
+            redacted_generated_description,
+        }
     ):
         body = f"<p>{_e(layer['description'])}</p>"
     else:
@@ -149,13 +154,7 @@ def _architecture_layer_card(
             )
 
         visible = members[:_LAYER_COMPONENT_LIMIT]
-        body = component_list(visible[:TOP_K])
-        if len(visible) > 5:
-            body += (
-                f'<details class="layer-more"><summary>Show {len(visible) - 5} more components</summary>'
-                + component_list(visible[5:])
-                + "</details>"
-            )
+        body = component_list(visible[:_LAYER_PREVIEW_LIMIT])
         if len(members) > len(visible):
             reference = (
                 'Full layer details are in <a href="architecture_map.json"><code>architecture_map.json</code></a>.'
@@ -164,6 +163,15 @@ def _architecture_layer_card(
                 else "Full layer details are not available in this report."
             )
             body += f'<p class="notice">This report includes {len(visible)} of {len(members)} components. {reference}</p>'
+        if len(visible) > _LAYER_PREVIEW_LIMIT:
+            body += (
+                '<details class="layer-more"><summary>'
+                f'<b class="layer-more-label">Show {len(visible) - _LAYER_PREVIEW_LIMIT} more components</b>'
+                '<b class="layer-less-label">Show less</b></summary>'
+                + component_list(visible[_LAYER_PREVIEW_LIMIT:])
+                + '<p class="layer-collapse-footer"><button type="button" class="layer-collapse" hidden>Show less</button></p>'
+                + "</details>"
+            )
     return f'<article class="card"><h3>{_e(layer["name"])}</h3>{body}</article>'
 
 
