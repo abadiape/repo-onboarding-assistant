@@ -68,7 +68,7 @@ def _normalized_tree(out: Path) -> dict[str, str]:
 def test_parallel_run_onboarding_produces_identical_trees(tmp_path):
     outs = [tmp_path / "a", tmp_path / "b"]
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(lambda out: run_onboarding(FIXTURE, out), outs))
+        list(pool.map(lambda out: run_onboarding(FIXTURE, out, allow_outside=True), outs))
 
     assert _normalized_tree(outs[0]) == _normalized_tree(outs[1])
 

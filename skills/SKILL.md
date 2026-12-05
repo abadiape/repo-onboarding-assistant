@@ -121,12 +121,17 @@ python -m skills.onboarding_skill /path/to/repository --output-dir ./my-output
 python -m skills.onboarding_skill /path/to/repository --module-graph packages/my-package
 python -m skills.onboarding_skill /path/to/repository --minimal
 python -m skills.onboarding_skill /path/to/repository --max-cache-mb 50
+python -m skills.onboarding_skill /path/to/repository -o /tmp/output --allow-outside
 ```
 
 Run these commands from the repository root. Use `--quiet` to suppress progress
 output or `--verbose` for debug diagnostics on stderr. The scan text cache is
 limited to 50 MiB by default; `--max-cache-mb` changes that per-scan limit.
 Evicted cache entries are logged at debug level.
+Output paths must resolve under the current working directory unless
+`--allow-outside` is passed. Generated Markdown, HTML, and JSON artifacts are
+checked for common credential formats, and `manifest.json` records the total
+number of redactions.
 
 To check that two runs produced the same artifacts, ignore the timestamp in
 `manifest.json`:
@@ -144,18 +149,18 @@ at 15 nodes; the architecture map and dashboard retain the full area list.
 
 `--minimal` writes only `summary.md`, `architecture_map.json`, `domain_map.json`,
 `knowledge_hub.json`, `knowledge_hub.html`, and `manifest.json`. On this
-repository, those six files were 2.42 MB (about 604,500 estimated tokens),
-compared with 10.31 MB (about 2,578,000 estimated tokens) for the default 46
+repository, those six files were 2.45 MB (about 611,800 estimated tokens),
+compared with 10.49 MB (about 2,622,800 estimated tokens) for the default 46
 files. Minimal artifact estimates:
 
 | File | Estimated tokens |
 |---|---:|
-| `summary.md` | 656 |
-| `architecture_map.json` | 9,503 |
+| `summary.md` | 655 |
+| `architecture_map.json` | 9,502 |
 | `domain_map.json` | 1,232 |
-| `knowledge_hub.json` | 488,552 |
-| `knowledge_hub.html` | 104,203 |
-| `manifest.json` | 353 |
+| `knowledge_hub.json` | 495,749 |
+| `knowledge_hub.html` | 104,322 |
+| `manifest.json` | 359 |
 
 These rough estimates divide UTF-8 bytes by four; actual token counts depend on
 the model tokenizer and analyzed repository. When reusing an output directory,

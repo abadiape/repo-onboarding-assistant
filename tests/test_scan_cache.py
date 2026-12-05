@@ -48,6 +48,40 @@ def test_manifests_are_read_at_most_once(tmp_path, monkeypatch):
     assert all(count == 1 for count in manifests.values()), manifests
 
 
+def test_scan_context_rejects_paths_outside_root(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    reads: list[Path] = []
+    monkeypatch.setattr(
+        scan_io,
+        "safe_read_bytes",
+        lambda path, limit: reads.append(path) or outside.read_bytes()[:limit],
+    )
+
+    assert scan_io.read_text_cached(outside, context=scan_io.ScanContext(root=root)) == ""
+    assert reads == []
+
+
+def test_scan_context_rejects_symlinked_paths(tmp_path, monkeypatch):
+    root = tmp_path / "root"
+    root.mkdir()
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside", encoding="utf-8")
+    link = root / "linked.txt"
+    link.symlink_to(outside)
+    reads: list[Path] = []
+    monkeypatch.setattr(
+        scan_io,
+        "safe_read_bytes",
+        lambda path, limit: reads.append(path) or outside.read_bytes()[:limit],
+    )
+
+    assert scan_io.read_text_cached(link, context=scan_io.ScanContext(root=root)) == ""
+    assert reads == []
+
+
 def test_cache_does_not_leak_between_scans(tmp_path):
     _make_repo(tmp_path)
     first = scan_repository(tmp_path)
@@ -85,7 +119,7 @@ def _old_groupings(relationships: list[dict[str, Any]]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("fixture", ["framework_repo", "relationship_repo", "synthetic_resolver_repo"])
 def test_grouped_relationships_match_old_comprehensions(tmp_path, fixture):
-    run_onboarding(FIXTURES / fixture, tmp_path)
+    run_onboarding(FIXTURES / fixture, tmp_path, allow_outside=True)
     knowledge = json.loads((tmp_path / "repository_knowledge.json").read_text(encoding="utf-8"))
     expected = _old_groupings(knowledge["relationships"])
     for key, value in expected.items():

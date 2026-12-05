@@ -134,7 +134,7 @@ def test_ast_relationships_enhance_lexical_architecture_and_artifacts(tmp_path):
     assert any("controllers/other.py:1 (import" in item for item in evidence)
 
     out = tmp_path / "output"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     inventory = json.loads((out / "repository_symbols.json").read_text())
     knowledge = json.loads((out / "repository_knowledge.json").read_text())
     repository = json.loads((out / "repository_map.json").read_text())

@@ -24,7 +24,7 @@ def restore_root_logger() -> Iterator[None]:
 
 
 def test_default_run_emits_expected_lines_on_stdout(tmp_path, capsys):
-    assert main([str(FIXTURE), "-o", str(tmp_path)]) == 0
+    assert main([str(FIXTURE), "-o", str(tmp_path), "--allow-outside"]) == 0
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "Repository: ast_repo"
     assert out[1].startswith("Languages:")
@@ -34,9 +34,15 @@ def test_default_run_emits_expected_lines_on_stdout(tmp_path, capsys):
 
 
 def test_quiet_silences_stdout(tmp_path, capsys):
-    assert main([str(FIXTURE), "-o", str(tmp_path), "--quiet"]) == 0
+    assert main([str(FIXTURE), "-o", str(tmp_path), "--quiet", "--allow-outside"]) == 0
     assert capsys.readouterr().out == ""
     assert (tmp_path / "manifest.json").exists()
+
+
+def test_relative_output_directory_needs_no_override(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    assert main([str(FIXTURE), "-o", "outputs"]) == 0
+    assert (tmp_path / "outputs" / "manifest.json").is_file()
 
 
 def test_error_is_logged_to_stderr(capsys):
@@ -50,7 +56,13 @@ def test_verbose_emits_debug_on_stderr(tmp_path, capsys):
     repo = tmp_path / "repo"
     repo.mkdir()
     (repo / "README.md").write_text("# Sample\n", encoding="utf-8")
-    assert main([str(repo), "-o", str(tmp_path / "out"), "--verbose"]) == 0
+    assert main([
+        str(repo),
+        "-o",
+        str(tmp_path / "out"),
+        "--verbose",
+        "--allow-outside",
+    ]) == 0
     assert "DEBUG analyzers" in capsys.readouterr().err
 
 

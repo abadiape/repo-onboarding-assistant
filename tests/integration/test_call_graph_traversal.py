@@ -30,7 +30,7 @@ def graph_repo(tmp_path):
 
 def test_traversal_and_generated_analysis(graph_repo, tmp_path):
     out = tmp_path / "output"
-    run_onboarding(graph_repo, out)
+    run_onboarding(graph_repo, out, allow_outside=True)
     graph = CallGraphIndex.from_files(out / "repository_symbols.json", out / "call_graph.json")
     ids = {symbol.qualified_name: symbol.id for symbol in graph.symbol_index.values()}
     a, b, c = (ids[f"app.{name}"] for name in ("a", "b", "c"))

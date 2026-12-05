@@ -21,7 +21,7 @@ FIXTURES = Path(__file__).parent / "fixtures"
 def test_split_phases_match_run_onboarding(tmp_path, fixture):
     # Same-length directory names keep path-dependent manifest sizes equal.
     whole, phased = tmp_path / "a", tmp_path / "b"
-    run_onboarding(FIXTURES / fixture, whole)
+    run_onboarding(FIXTURES / fixture, whole, allow_outside=True)
 
     model = scan_phase(FIXTURES / fixture)
     rendered = render_phase(model, analyze_phase(model))
@@ -47,7 +47,7 @@ def test_render_phase_is_pure(tmp_path):
 
 def test_minimal_cli_replaces_full_output_with_six_artifacts(tmp_path):
     output = tmp_path / "output"
-    run_onboarding(FIXTURES / "framework_repo", output)
+    run_onboarding(FIXTURES / "framework_repo", output, allow_outside=True)
 
     assert main([
         str(FIXTURES / "framework_repo"),
@@ -56,6 +56,7 @@ def test_minimal_cli_replaces_full_output_with_six_artifacts(tmp_path):
         "--minimal",
         "--max-cache-mb",
         "0",
+        "--allow-outside",
     ]) == 0
 
     expected = {

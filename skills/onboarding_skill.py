@@ -43,6 +43,7 @@ from analyzers.onboarding_analyzer import (
 from analyzers.repository_archetype import analyze_repository_archetype
 from analyzers.repository_scan import scan_repository
 from analyzers.scan_io import DEFAULT_CACHE_MB
+from artifacts.redaction import redact_artifact_content, redact_payload
 from artifacts.knowledge_hub import render_knowledge_hub_html
 from skills.renderers import Analysis, RENDERERS
 from models.models import RepositoryModel
@@ -176,11 +177,39 @@ def render_phase(
     return rendered
 
 
-def _write_artifact(path: Path, content: Any) -> None:
+def _write_artifact(path: Path, content: Any) -> int:
+    content, redactions = redact_artifact_content(path.name, content)
+    _write_raw_artifact(path, content)
+    return redactions
+
+
+def _write_raw_artifact(path: Path, content: Any) -> None:
     text = content if isinstance(content, str) else (
         json.dumps(content, ensure_ascii=False, indent=2) + "\n"
     )
     path.write_text(text, encoding="utf-8")
+
+
+def _add_manifest_redactions(path: Path, redactions: int) -> None:
+    original = path.read_text(encoding="utf-8")
+    manifest = json.loads(original)
+    manifest, replacements = redact_payload(manifest)
+    manifest["redactions"] = redactions + replacements
+    if replacements:
+        path.write_text(
+            json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        return
+    trimmed = original.rstrip()
+    if not trimmed.endswith("}"):
+        raise ValueError(f"Invalid manifest object in {path}")
+    path.write_text(
+        trimmed[:-1].rstrip() + ',\n  "redactions": '
+        + str(redactions)
+        + "\n}\n",
+        encoding="utf-8",
+    )
 
 
 def write_phase(
@@ -206,6 +235,7 @@ def write_phase(
             for name in minimal_names
             if name in rendered
         }
+    redactions = 0
     hub = rendered["knowledge_hub.json"]
     if minimal:
         hub["artifacts"] = [
@@ -218,7 +248,7 @@ def write_phase(
     for name, content in rendered.items():
         if name in {"knowledge_hub.json", "knowledge_hub.html", "manifest.json"}:
             continue
-        _write_artifact(out / name, content)
+        redactions += _write_artifact(out / name, content)
         if name.endswith(".mmd"):
             diagram_paths[name] = out / name
     registry = (
@@ -234,11 +264,47 @@ def write_phase(
         for name in hub["artifacts"] if name != "knowledge_hub.json"
     }
     knowledge_hub_path = out / "knowledge_hub.json"
-    _write_artifact(knowledge_hub_path, hub)
+    hub, found = redact_artifact_content("knowledge_hub.json", hub)
+    redactions += found
+    _write_raw_artifact(knowledge_hub_path, hub)
     # Its own size is known only after the JSON snapshot is written.
     hub["artifact_sizes"]["knowledge_hub.json"] = knowledge_hub_path.stat().st_size
-    (out / "knowledge_hub.html").write_text(render_knowledge_hub_html(hub), encoding="utf-8")
+    hub_html, html_redactions = redact_artifact_content(
+        "knowledge_hub.html", render_knowledge_hub_html(hub)
+    )
+    redactions += html_redactions
+    _add_manifest_redactions(out / "manifest.json", redactions)
+    hub["artifact_sizes"]["manifest.json"] = (out / "manifest.json").stat().st_size
+
+    hub["artifact_sizes"].pop("knowledge_hub.json")
+    _write_raw_artifact(knowledge_hub_path, hub)
+    hub["artifact_sizes"]["knowledge_hub.json"] = knowledge_hub_path.stat().st_size
+    final_hub_html, final_redactions = redact_artifact_content(
+        "knowledge_hub.html", render_knowledge_hub_html(hub)
+    )
+    if final_redactions != html_redactions:
+        raise RuntimeError("Knowledge Hub redactions changed after size finalization")
+    _write_raw_artifact(out / "knowledge_hub.html", final_hub_html)
     return registry
+
+
+def _resolve_output_dir(output_dir: str | Path, *, allow_outside: bool) -> Path:
+    out = Path(output_dir)
+    try:
+        resolved_out = out.resolve()
+        working_directory = Path.cwd().resolve()
+    except (OSError, RuntimeError) as exc:
+        raise ValueError(f"Could not resolve output directory {out}: {exc}") from exc
+    if not allow_outside:
+        try:
+            resolved_out.relative_to(working_directory)
+        except ValueError as exc:
+            raise ValueError(
+                f"Output directory resolves outside the current working directory "
+                f"({working_directory}); pass --allow-outside to permit it: "
+                f"{resolved_out}"
+            ) from exc
+    return out
 
 
 def run_onboarding(
@@ -248,9 +314,10 @@ def run_onboarding(
     module_graph: str | None = None,
     minimal: bool = False,
     max_cache_mb: int = DEFAULT_CACHE_MB,
+    allow_outside: bool = False,
 ) -> SkillResult:
     """Run the full onboarding skill and return a harness SkillResult."""
-    out = Path(output_dir)
+    out = _resolve_output_dir(output_dir, allow_outside=allow_outside)
     out.mkdir(parents=True, exist_ok=True)
 
     model = scan_phase(repo_path, max_cache_mb=max_cache_mb)
@@ -315,6 +382,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Write only summary, architecture/domain maps, and Knowledge Hub files")
     parser.add_argument("--max-cache-mb", type=int, default=DEFAULT_CACHE_MB,
                         help=f"Maximum scan text cache size in MiB (default: {DEFAULT_CACHE_MB})")
+    parser.add_argument("--allow-outside", action="store_true",
+                        help="Allow output directories outside the current working directory")
     verbosity = parser.add_mutually_exclusive_group()
     verbosity.add_argument("-q", "--quiet", action="store_true",
                            help="Suppress progress output; only errors are shown")
@@ -332,6 +401,7 @@ def main(argv: list[str] | None = None) -> int:
             module_graph=args.module_graph,
             minimal=args.minimal,
             max_cache_mb=args.max_cache_mb,
+            allow_outside=args.allow_outside,
         )
     except (FileNotFoundError, NotADirectoryError, ValueError) as exc:
         logger.error("Error: %s", exc)

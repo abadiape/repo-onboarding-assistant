@@ -217,7 +217,7 @@ def test_graph_artifact_metrics_and_empty_graph(tmp_path):
     repo = tmp_path / "repo"
     write_repo(repo, {"app.py": "def target(): pass\ndef run():\n    target()\n    missing()\n"})
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     graph = json.loads((out / "call_graph.json").read_text())
     catalog = json.loads((out / "repository_symbols.json").read_text())
     ids = {symbol["id"] for symbol in catalog["symbols"]}
@@ -233,6 +233,6 @@ def test_graph_artifact_metrics_and_empty_graph(tmp_path):
     assert "Average resolution confidence: 0.50" in dashboard
     empty_repo = tmp_path / "empty"
     write_repo(empty_repo, {"empty.py": "pass\n"})
-    run_onboarding(empty_repo, out)
+    run_onboarding(empty_repo, out, allow_outside=True)
     assert json.loads((out / "call_graph.json").read_text()) == {"nodes": [], "edges": []}
     assert "Average resolution confidence: 0.00" in (out / "dashboard.html").read_text()
