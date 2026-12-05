@@ -50,6 +50,10 @@
   #arch-layers .grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); align-items:start; }
   .layer-components li { margin:.55rem 0; }
   .layer-more { margin:.7rem 0; }
+  .layer-more > summary { text-align:right; color:var(--accent); }
+  .layer-more:not([open]) .layer-less-label, .layer-more[open] .layer-more-label { display:none; }
+  .layer-collapse-footer { text-align:right; }
+  .layer-collapse { border:0; padding:0; font-weight:700; }
   #arch-architectural-flows .grid, #arch-symbol-relationships .grid { grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr)); align-items:start; }
   .representative-path li { margin:.55rem 0; }
   .symbol-relationship-group > summary::marker { color:var(--accent); }
@@ -170,6 +174,16 @@
   }
   window.addEventListener("hashchange", showView);
   showView();
+  document.querySelectorAll(".layer-more").forEach(details => {
+    const button = details.querySelector(".layer-collapse");
+    const summary = details.querySelector("summary");
+    button.hidden = false;
+    button.addEventListener("click", () => {
+      details.open = false;
+      summary.focus({preventScroll:true});
+      summary.scrollIntoView({block:"nearest"});
+    });
+  });
   document.querySelectorAll(".relationship-disclosure").forEach(button => {
     const list = document.getElementById(button.getAttribute("aria-controls"));
     const hiddenEntries = [...list.querySelectorAll("[data-relationship-index]")].slice(5);

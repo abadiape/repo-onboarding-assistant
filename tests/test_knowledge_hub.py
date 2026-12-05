@@ -17,6 +17,7 @@ from analyzers.narrative_generation import BusinessNarrative, NarrativeWorkflow
 from analyzers.repository_scan import scan_repository
 from artifacts.knowledge_hub import _diagram, build_knowledge_hub, render_knowledge_hub_html
 from artifacts.knowledge_hub_data import _evidence_scope
+from artifacts.redaction import redact_payload
 from models.architecture_model import (
     ArchitectureComponent,
     ArchitectureModel,
@@ -359,7 +360,7 @@ def test_execution_path_limit_highlights_full_artifact_when_available(has_artifa
     assert ("The full list is not available in this report." in section) != has_artifact
 
 
-@pytest.mark.parametrize("count", [2, 6, 101])
+@pytest.mark.parametrize("count", [2, 3, 6, 101])
 def test_architectural_layer_components_are_readable_and_bounded(count):
     hub = _framework_hub({})
     hub["artifacts"] = ["architecture_map.json"]
@@ -384,14 +385,53 @@ def test_architectural_layer_components_are_readable_and_bounded(count):
     assert "<strong>Component &lt;0&gt;</strong> — A useful role." in section
     assert "<code>src/&lt;0&gt;.py</code>" in section
     assert section.count("<li>") == min(count, 100)
-    if count > 5:
-        assert f"<summary>Show {min(count, 100) - 5} more components</summary>" in section
+    if count > 2:
+        initial, more = section.split('<details class="layer-more">', 1)
+        assert initial.count("<li>") == 2
+        assert "Component &lt;1&gt;" in initial
+        assert "Component &lt;2&gt;" not in initial
+        assert f'<b class="layer-more-label">Show {min(count, 100) - 2} more components</b>' in more
+        assert '<b class="layer-less-label">Show less</b></summary>' in more
+        assert "Component &lt;2&gt;" in more
+        assert more.index("Component &lt;2&gt;") < more.index('class="layer-collapse" hidden>Show less</button>')
     else:
         assert "layer-more" not in section
     if count > 100:
         assert "This report includes 100 of 101 components." in section
         assert '<a href="architecture_map.json"><code>architecture_map.json</code></a>' in section
         assert "Component &lt;100&gt;" not in section
+
+
+def test_architectural_layer_bottom_control_collapses_its_own_list():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node.js is required to exercise layer disclosures")
+    html = render_knowledge_hub_html(_framework_hub({}))
+    script = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    harness = """
+const vm = require("node:vm");
+const script = require("node:fs").readFileSync(0, "utf8");
+const details = [0, 1].map(() => {
+  const button = {hidden: true, addEventListener(name, callback) { this.click = callback; }};
+  const summary = {focus() { this.focused = true; }, scrollIntoView() { this.scrolled = true; }};
+  return {open: true, button, summary, querySelector(selector) {
+    return selector === ".layer-collapse" ? button : summary;
+  }};
+});
+const document = {
+  querySelectorAll(selector) { return selector === ".layer-more" ? details : []; },
+  querySelector() { return null; },
+  getElementById() { return null; }
+};
+vm.runInNewContext(script, {document, location: {hash: ""}, window: {addEventListener() {}}});
+if (details.some(detail => detail.button.hidden)) throw new Error("collapse button hidden");
+details[0].button.click();
+if (details[0].open || !details[1].open || !details[0].summary.focused || !details[0].summary.scrolled) {
+  throw new Error("incorrect collapse or focus state");
+}
+"""
+    result = subprocess.run([node, "-e", harness], input=script, text=True, capture_output=True)
+    assert result.returncode == 0, result.stderr
 
 
 def test_architectural_layer_keeps_non_generated_description():
@@ -406,6 +446,47 @@ def test_architectural_layer_keeps_non_generated_description():
     }]
     section = _section(render_knowledge_hub_html(hub), "architecture")
     assert "Unique &lt;layer&gt; explanation." in section
+
+
+def test_architectural_layer_stays_readable_after_generated_text_redaction():
+    hub = _framework_hub({})
+    components = [
+        {
+            "id": "set-password",
+            "name": "Set Password",
+            "type": "application",
+            "description": "Provides the public Set Password functionality.",
+            "locations": ["saleor/graphql/account/mutations/set_password.py"],
+        },
+        {
+            "id": "app",
+            "name": "App",
+            "type": "application",
+            "description": "Provides the public App functionality.",
+            "locations": ["saleor/graphql/app/dataloaders/app.py"],
+        },
+    ]
+    description = " ".join(
+        f'{item["name"]}: {item["description"]}'
+        + (f' Example: {item["locations"][0]}.' if item["locations"] else "")
+        for item in components
+    )
+    redacted_description, redactions = redact_payload(description)
+    assert redactions == 1
+    hub["architecture"]["components"] = components
+    hub["architecture"]["layers"] = [{
+        "name": "Application Layer",
+        "description": redacted_description,
+        "components": [item["id"] for item in components],
+    }]
+
+    html = render_knowledge_hub_html(hub)
+    section = html.split('<div class="block" id="arch-layers">', 1)[1].split(
+        '<div class="block" id="arch-components">', 1,
+    )[0]
+    assert "<li><strong>Set Password</strong> — Provides the public Set Password functionality." in section
+    assert "<li><strong>App</strong> — Provides the public App functionality." in section
+    assert "<p>Set Password: [REDACTED]" not in section
 
 
 def test_symbol_relationships_keep_all_evidence_and_disclose_only_extra_entries():
