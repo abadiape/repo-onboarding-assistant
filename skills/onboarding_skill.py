@@ -60,6 +60,7 @@ from skills.artifact_registry import (
 from skills.artifact_registry import (
     ArtifactType as ArtifactType,
 )
+from skills.artifact_registry import SKILL_NAME, SKILL_VERSION
 from skills.artifact_registry import (
     SkillResult as SkillResult,
 )
@@ -69,6 +70,7 @@ from skills.artifact_registry import (
 from skills.artifact_registry import (
     register_minimal_artifacts,
 )
+from skills.schema_validation import validate_json_artifact
 
 logger = logging.getLogger(__name__)
 
@@ -177,10 +179,10 @@ def render_phase(
     return rendered
 
 
-def _write_artifact(path: Path, content: Any) -> int:
-    content, redactions = redact_artifact_content(path.name, content)
-    _write_raw_artifact(path, content)
-    return redactions
+def _prepare_artifact_content(name: str, content: Any) -> tuple[Any, int]:
+    content, redactions = redact_artifact_content(name, content)
+    validate_json_artifact(name, content)
+    return content, redactions
 
 
 def _write_raw_artifact(path: Path, content: Any) -> None:
@@ -194,6 +196,8 @@ def _add_manifest_redactions(path: Path, redactions: int) -> None:
     original = path.read_text(encoding="utf-8")
     manifest = json.loads(original)
     manifest, replacements = redact_payload(manifest)
+    manifest["generator"] = SKILL_NAME
+    manifest["skill_version"] = SKILL_VERSION
     manifest["redactions"] = redactions + replacements
     if replacements:
         path.write_text(
@@ -205,7 +209,12 @@ def _add_manifest_redactions(path: Path, redactions: int) -> None:
     if not trimmed.endswith("}"):
         raise ValueError(f"Invalid manifest object in {path}")
     path.write_text(
-        trimmed[:-1].rstrip() + ',\n  "redactions": '
+        trimmed[:-1].rstrip()
+        + ',\n  "generator": '
+        + json.dumps(SKILL_NAME)
+        + ',\n  "skill_version": '
+        + json.dumps(SKILL_VERSION)
+        + ',\n  "redactions": '
         + str(redactions)
         + "\n}\n",
         encoding="utf-8",
@@ -217,6 +226,7 @@ def write_phase(
 ) -> ArtifactRegistry:
     """Write rendered artifacts to out and return the artifact registry."""
     out.mkdir(parents=True, exist_ok=True)
+    stale_names: set[str] = set()
     if minimal:
         minimal_names = {
             "summary.md",
@@ -224,19 +234,17 @@ def write_phase(
             "domain_map.json",
             "knowledge_hub.json",
         }
-        for name in set(rendered) | {"module_graph.mmd"}:
-            if name in minimal_names:
-                continue
-            stale_path = out / name
-            if stale_path.is_file() or stale_path.is_symlink():
-                stale_path.unlink()
+        stale_names = (set(rendered) | {"module_graph.mmd"}) - minimal_names
         rendered = {
             name: rendered[name]
             for name in minimal_names
             if name in rendered
         }
     redactions = 0
-    hub = rendered["knowledge_hub.json"]
+    hub, found = _prepare_artifact_content(
+        "knowledge_hub.json", rendered["knowledge_hub.json"]
+    )
+    redactions += found
     if minimal:
         hub["artifacts"] = [
             "summary.md",
@@ -244,11 +252,21 @@ def write_phase(
             "domain_map.json",
             "knowledge_hub.json",
         ]
-    diagram_paths: dict[str, Path] = {}
+        validate_json_artifact("knowledge_hub.json", hub)
+    prepared: dict[str, Any] = {}
     for name, content in rendered.items():
         if name in {"knowledge_hub.json", "knowledge_hub.html", "manifest.json"}:
             continue
-        redactions += _write_artifact(out / name, content)
+        prepared[name], found = _prepare_artifact_content(name, content)
+        redactions += found
+
+    for name in stale_names:
+        stale_path = out / name
+        if stale_path.is_file() or stale_path.is_symlink():
+            stale_path.unlink()
+    diagram_paths: dict[str, Path] = {}
+    for name, content in prepared.items():
+        _write_raw_artifact(out / name, content)
         if name.endswith(".mmd"):
             diagram_paths[name] = out / name
     registry = (
@@ -264,7 +282,7 @@ def write_phase(
         for name in hub["artifacts"] if name != "knowledge_hub.json"
     }
     knowledge_hub_path = out / "knowledge_hub.json"
-    hub, found = redact_artifact_content("knowledge_hub.json", hub)
+    hub, found = _prepare_artifact_content("knowledge_hub.json", hub)
     redactions += found
     _write_raw_artifact(knowledge_hub_path, hub)
     # Its own size is known only after the JSON snapshot is written.

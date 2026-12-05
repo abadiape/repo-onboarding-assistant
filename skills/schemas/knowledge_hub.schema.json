@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Knowledge Hub",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "onboarding_narrative",
+    "onboarding_experience",
+    "repository_archetype",
+    "api_inventory",
+    "overview",
+    "architecture",
+    "learning_path",
+    "artifacts"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer" },
+    "onboarding_narrative": { "type": "object" },
+    "onboarding_experience": { "type": "object" },
+    "repository_archetype": { "type": "object" },
+    "api_inventory": { "type": "object" },
+    "overview": { "type": "object" },
+    "architecture": { "type": "object" },
+    "learning_path": { "type": "array" },
+    "artifacts": { "type": "array", "items": { "type": "string" } },
+    "artifact_descriptions": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "artifact_sizes": {
+      "type": "object",
+      "additionalProperties": { "type": "integer" }
+    }
+  },
+  "additionalProperties": true
+}

@@ -1,77 +1,81 @@
 name: repo-onboarding-assistant
 version: 0.1.0
-description: Scan a source repository, enrich its RepositoryModel with analyzers, and generate onboarding artifacts.
+description: Scan a source repository, enrich its RepositoryModel with analyzers,
+  and generate onboarding artifacts.
 entrypoint: onboarding_skill.py
 entry_function: run_onboarding
 harness: llm-harness-lite (>=0.2.0)
 inputs:
-  - name: repository
-    type: string
-    required: true
-    description: Path to the repository to analyze
-  - name: output_dir
-    type: string
-    required: false
-    default: outputs
-    description: Directory for generated artifacts
+- name: repository
+  type: string
+  required: true
+  description: Path to the repository to analyze
+- name: output_dir
+  type: string
+  required: false
+  default: outputs
+  description: Directory for generated artifacts
 outputs:
-  - summary.md
-  - learning_path.md
-  - repository_map.json
-  - repository_knowledge.json
-  - repository_symbols.json
-  - call_graph.json
-  - call_graph_analysis.json
-  - resolution_gap_report.json
-  - model_relationships.json
-  - architecture_summary.md
-  - architecture_map.json
-  - entry_points.json
-  - architectural_hotspots.json
-  - execution_flows.json
-  - architectural_flows.json
-  - architectural_capabilities.json
-  - architectural_workflows.json
-  - architectural_findings.json
-  - onboarding_narrative.json
-  - onboarding_experience.json
-  - repository_overview.md
-  - repository_overview.json
-  - recommended_files.json
-  - ignore_for_now.json
-  - call_flow_report.md
-  - business_domains.md
-  - business_capabilities.md
-  - onboarding_priorities.md
-  - domain_map.json
-  - executive_summary.md
-  - critical_modules.md
-  - first_week_onboarding.md
-  - business_insights.md
-  - business_story.md
-  - critical_workflows.md
-  - first_week_story.md
-  - repository_story.md
-  - business_risk_story.md
-  - first_day_briefing.md
-  - system_overview.mmd
-  - execution_flow.mmd
-  - subsystem_map.mmd
-  - module_graph.mmd
-  - dashboard.html
-  - knowledge_hub.json
-  - knowledge_hub.html
-  - manifest.json
+- summary.md
+- learning_path.md
+- repository_map.json
+- repository_knowledge.json
+- repository_symbols.json
+- call_graph.json
+- call_graph_analysis.json
+- resolution_gap_report.json
+- model_relationships.json
+- architecture_summary.md
+- architecture_map.json
+- entry_points.json
+- architectural_hotspots.json
+- execution_flows.json
+- architectural_flows.json
+- architectural_capabilities.json
+- architectural_workflows.json
+- architectural_findings.json
+- onboarding_narrative.json
+- onboarding_experience.json
+- repository_overview.json
+- recommended_files.json
+- ignore_for_now.json
+- repository_overview.md
+- business_domains.md
+- business_capabilities.md
+- onboarding_priorities.md
+- domain_map.json
+- executive_summary.md
+- critical_modules.md
+- first_week_onboarding.md
+- business_insights.md
+- business_story.md
+- critical_workflows.md
+- first_week_story.md
+- repository_story.md
+- call_flow_report.md
+- business_risk_story.md
+- first_day_briefing.md
+- system_overview.mmd
+- execution_flow.mmd
+- subsystem_map.mmd
+- module_graph.mmd
+- dashboard.html
+- knowledge_hub.json
+- knowledge_hub.html
+- manifest.json
 result:
   type: SkillResult
   summary: Repository onboarding analysis completed
 capabilities:
-  - name: repository-scan
-    module: ../analyzers/repository_scan.py
-    description: Convention-based scan and analyzer enrichment for metadata, frameworks, dependencies, files, directories, and patterns
-  - name: domain-discovery
-    module: ../analyzers/domain_discovery.py
-    description: Heuristic business domains, capabilities, integrations, and business-first onboarding priorities
-  - name: business-insights
-    module: ../analyzers/business_insights.py
-    description: Rank domain impact, critical modules, integrations, and first-week onboarding actions
+- name: repository-scan
+  module: ../analyzers/repository_scan.py
+  description: Convention-based scan and analyzer enrichment for metadata, frameworks,
+    dependencies, files, directories, and patterns
+- name: domain-discovery
+  module: ../analyzers/domain_discovery.py
+  description: Heuristic business domains, capabilities, integrations, and business-first
+    onboarding priorities
+- name: business-insights
+  module: ../analyzers/business_insights.py
+  description: Rank domain impact, critical modules, integrations, and first-week
+    onboarding actions

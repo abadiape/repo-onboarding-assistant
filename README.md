@@ -116,7 +116,14 @@ number of redactions.
 The command runs as a standalone skill using the
 [LLM Harness Lite Artifact API](https://github.com/abadiape/llm-harness-lite)
 (version 0.2.0 or later). See [skill metadata](skills/skill.yaml) for host
-integration.
+integration. The installable Agent Skill specification is
+[skills/SKILL.md](skills/SKILL.md); its output schemas are under
+[skills/schemas/](skills/schemas/).
+
+Refresh `skills/skill.yaml` output declarations after changing artifact
+registrations with `python -m skills.generate_skill_yaml`. See the
+[versioning procedure](skills/references/versioning.md) before preparing a
+release.
 
 ## Knowledge Hub
 
@@ -149,7 +156,7 @@ The default output directory is `outputs/`. Useful starting points include:
 | `repository_knowledge.json` and `call_graph.json` | Source relationships and static Python call evidence |
 | `domain_map.json` and `business_insights.md` | Domain and business-oriented findings |
 | `dashboard.html` and `*.mmd` | Dashboard and architecture diagrams |
-| `manifest.json` | Index of generated artifacts |
+| `manifest.json` | Index, generator/version, timestamp, and redaction count |
 
 The Artifact Explorer in the Knowledge Hub describes the full set of outputs.
 Business-named reports may instead contain technical guidance for repositories

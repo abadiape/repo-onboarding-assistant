@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Repository Map",
+  "type": "object",
+  "required": [
+    "repository_name",
+    "root_path",
+    "languages",
+    "frameworks",
+    "dependencies",
+    "directories",
+    "files",
+    "symbols",
+    "relationships",
+    "call_edges"
+  ],
+  "properties": {
+    "repository_name": { "type": "string" },
+    "root_path": { "type": "string" },
+    "readme_summary": { "type": "string" },
+    "languages": { "type": "array", "items": { "type": "string" } },
+    "frameworks": { "type": "array", "items": { "type": "string" } },
+    "dependencies": { "type": "array", "items": { "type": "object" } },
+    "directories": { "type": "array", "items": { "type": "string" } },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "kind"],
+        "properties": {
+          "path": { "type": "string" },
+          "kind": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "symbols": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "qualified_name", "kind", "language", "path"],
+        "properties": {
+          "id": { "type": "string" },
+          "qualified_name": { "type": "string" },
+          "kind": { "type": "string" },
+          "language": { "type": "string" },
+          "path": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "relationships": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["source_id", "target_id", "relationship_type"],
+        "properties": {
+          "source_id": { "type": "string" },
+          "target_id": { "type": "string" },
+          "relationship_type": { "type": "string" }
+        },
+        "additionalProperties": true
+      }
+    },
+    "call_edges": { "type": "array", "items": { "type": "object" } },
+    "api_inventory": {
+      "type": "object",
+      "required": ["endpoints", "warnings"],
+      "properties": {
+        "endpoints": { "type": "array" },
+        "warnings": { "type": "array" }
+      },
+      "additionalProperties": true
+    }
+  },
+  "additionalProperties": true
+}
