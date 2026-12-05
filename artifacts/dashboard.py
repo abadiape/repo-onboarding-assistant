@@ -7,7 +7,7 @@ from analyzers.call_graph import CallGraphAnalysis, CallGraphIndex, RankedSymbol
 from analyzers.onboarding_analyzer import OnboardingInsights
 from analyzers.repository_relevance import aggregate_dependencies, relevant_model
 from artifacts.escaping import escape_html as _escape
-from artifacts.knowledge_hub_data import evidence_scope_counts, format_evidence_scope
+from artifacts.hub_data import evidence_scope_counts, format_evidence_scope
 from artifacts.labels import framework_label, relationship_label
 from models.architecture_model import ArchitectureModel
 from models.models import RepositoryModel
