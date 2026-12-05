@@ -12,24 +12,24 @@ from models.symbols import CallEdge, Evidence, Relationship, Symbol
 Declaration = ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef
 
 
-def _expression(node: ast.AST) -> str:
+def expression(node: ast.AST) -> str:
     if isinstance(node, ast.Name):
         return node.id
     if isinstance(node, ast.Attribute):
-        prefix = _expression(node.value)
+        prefix = expression(node.value)
         return f"{prefix}.{node.attr}" if prefix else ""
     if isinstance(node, (ast.Call, ast.Subscript)):
-        return _expression(node.func if isinstance(node, ast.Call) else node.value)
+        return expression(node.func if isinstance(node, ast.Call) else node.value)
     return ""
 
 
-def _static_reference(node: ast.AST, *, generic: bool = False) -> bool:
+def static_reference(node: ast.AST, *, generic: bool = False) -> bool:
     if isinstance(node, ast.Name):
         return True
     if isinstance(node, ast.Attribute):
-        return _static_reference(node.value)
+        return static_reference(node.value)
     if generic and isinstance(node, ast.Subscript):
-        return _static_reference(node.value, generic=True)
+        return static_reference(node.value, generic=True)
     return False
 
 
@@ -140,7 +140,7 @@ class Context:
         return Evidence(self.path, line, getattr(node, "col_offset", 0), self.lines[line - 1], detector)
 
     def resolve(self, node: ast.AST, scope: str) -> str:
-        name = _expression(node)
+        name = expression(node)
         if not name:
             return f"unresolved:python:{ast.unparse(node)}"
         original = name
@@ -192,7 +192,7 @@ class InheritanceResolver:
                 for base in node.bases:
                     target = (
                         f"unresolved:python:{ast.unparse(base)}"
-                        if not _static_reference(base, generic=True) else context.resolve(base, scope)
+                        if not static_reference(base, generic=True) else context.resolve(base, scope)
                     )
                     resolved = context.by_id.get(target)
                     if resolved is not None and resolved.kind != "class":
@@ -222,7 +222,7 @@ class DecoratorResolver:
                 for decorator in node.decorator_list:
                     target = (
                         f"unresolved:python:{ast.unparse(decorator)}"
-                        if not _static_reference(decorator)
+                        if not static_reference(decorator)
                         else context.resolve(decorator, context.scope[node])
                     )
                     resolved = context.by_id.get(target)

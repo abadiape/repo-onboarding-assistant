@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 
 from analyzers.architecture_scoring import significance_label
-from artifacts.architecture_diagrams import _diagram_relationships
+import artifacts._mermaid as _mermaid
 from models.architecture_model import ArchitectureModel
 
 
@@ -101,7 +101,7 @@ def render_architecture_summary_markdown(model: ArchitectureModel) -> str:
     if model.relationships:
         lines += ["", "## Relationships", ""]
         relations = sorted(
-            _diagram_relationships(model.relationships),
+            _mermaid._diagram_relationships(model.relationships),
             key=lambda relation: (
                 -(components_by_id[relation.source].significance + components_by_id[relation.target].significance),
                 -relation.confidence, relation.source, relation.target,

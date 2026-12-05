@@ -7,30 +7,14 @@ from __future__ import annotations
 
 from models.models import RepositoryModel
 
-
-def _label(value: str) -> str:
-    """Escape text for use inside a quoted Mermaid label."""
-    return (
-        str(value)
-        .replace("&", "#amp;")
-        .replace('"', "#quot;")
-        .replace("|", "#124;")
-        .replace("<", "#lt;")
-        .replace(">", "#gt;")
-        .replace("\r", " ")
-        .replace("\n", " ")
-    )
-
-
-def _path_parts(path: str) -> list[str]:
-    return [part for part in path.split("/") if part and part != "."]
+import artifacts._mermaid as _mermaid
 
 
 def render_dependency_graph_mermaid(model: RepositoryModel) -> str:
     """Render repository dependency declarations as a Mermaid flowchart."""
     lines = [
         "flowchart LR",
-        f'    repository["Repository: {_label(model.repository_name)}"]',
+        f'    repository["Repository: {_mermaid._label(model.repository_name)}"]',
     ]
     if not model.dependencies:
         lines += [
@@ -42,12 +26,12 @@ def render_dependency_graph_mermaid(model: RepositoryModel) -> str:
             details = [dependency.name]
             if dependency.version:
                 details.append(dependency.version)
-            lines.append(f'    dependency_{index}["{_label(" ".join(details))}"]')
+            lines.append(f'    dependency_{index}["{_mermaid._label(" ".join(details))}"]')
             edge_details = [dependency.scope]
             if dependency.source:
                 edge_details.append(dependency.source)
             lines.append(
-                f'    repository -->|{_label(" · ".join(edge_details))}| '
+                f'    repository -->|{_mermaid._label(" · ".join(edge_details))}| '
                 f"dependency_{index}"
             )
     return "\n".join(lines) + "\n"
@@ -56,20 +40,20 @@ def render_dependency_graph_mermaid(model: RepositoryModel) -> str:
 def render_module_graph_mermaid(model: RepositoryModel) -> str:
     """Render directory/file containment from the model's normalized paths."""
     directory_paths = {
-        "/".join(_path_parts(path))
+        "/".join(_mermaid._path_parts(path))
         for path in model.directories
-        if _path_parts(path)
+        if _mermaid._path_parts(path)
     }
     file_paths = {
-        "/".join(_path_parts(file.path)): file
+        "/".join(_mermaid._path_parts(file.path)): file
         for file in model.files
-        if _path_parts(file.path)
+        if _mermaid._path_parts(file.path)
     }
 
     # Include missing intermediate directories so every known file has a
     # visible containment path, even for hand-built or partial models.
     for path in file_paths:
-        parts = _path_parts(path)
+        parts = _mermaid._path_parts(path)
         directory_paths.update(
             "/".join(parts[:index]) for index in range(1, len(parts))
         )
@@ -86,12 +70,12 @@ def render_module_graph_mermaid(model: RepositoryModel) -> str:
     }
     lines = [
         "flowchart TD",
-        f'    repository["Repository: {_label(model.repository_name)}"]',
+        f'    repository["Repository: {_mermaid._label(model.repository_name)}"]',
     ]
 
     for path in sorted_directories:
         lines.append(
-            f'    {directory_ids[path]}["{_label(path + "/")}"]'
+            f'    {directory_ids[path]}["{_mermaid._label(path + "/")}"]'
         )
         parent = path.rpartition("/")[0]
         parent_id = directory_ids.get(parent, "repository")
@@ -105,7 +89,7 @@ def render_module_graph_mermaid(model: RepositoryModel) -> str:
         if file_record.language:
             details.append(file_record.language)
         lines.append(
-            f'    {file_ids[path]}["{_label(" · ".join(details))}"]'
+            f'    {file_ids[path]}["{_mermaid._label(" · ".join(details))}"]'
         )
         parent = path.rpartition("/")[0]
         parent_id = directory_ids.get(parent, "repository")
@@ -123,7 +107,7 @@ def render_architecture_overview_mermaid(model: RepositoryModel) -> str:
     """Render a high-level view of facts explicitly represented by the model."""
     lines = [
         "flowchart TD",
-        f'    repository["Repository: {_label(model.repository_name)}"]',
+        f'    repository["Repository: {_mermaid._label(model.repository_name)}"]',
     ]
     groups = (
         ("technologies", "Technologies", [
@@ -150,7 +134,7 @@ def render_architecture_overview_mermaid(model: RepositoryModel) -> str:
         lines.append(f"    repository --> {group_id}")
         for index, value in enumerate(values):
             node_id = f"{group_id}_{index}"
-            lines.append(f'    {node_id}["{_label(value)}"]')
+            lines.append(f'    {node_id}["{_mermaid._label(value)}"]')
             lines.append(f"    {group_id} --> {node_id}")
 
     if len(lines) == 2:

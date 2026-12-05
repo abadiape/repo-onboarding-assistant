@@ -72,6 +72,9 @@ def _evidence_scope(path: str) -> str:
     return "other"
 
 
+evidence_scope = _evidence_scope
+
+
 def evidence_scope_counts(relationships: list[Relationship]) -> dict[str, int]:
     """Count relationships once per distinct evidence scope; counts may overlap."""
     counts = dict.fromkeys(_SCOPE_LABELS, 0)

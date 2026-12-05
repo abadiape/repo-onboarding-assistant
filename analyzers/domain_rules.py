@@ -1,7 +1,7 @@
 """Business-domain and capability classification rules."""
 from __future__ import annotations
 
-_DOMAIN_RULES = {
+DOMAIN_RULES = {
     "Payments": {
         "keywords": {"payment", "payments", "visa", "mastercard", "stripe", "paypal", "billing", "refund", "authorize"},
         "responsibility": "Handles payment methods, authorization, capture, and refunds.",
@@ -45,10 +45,10 @@ _DOMAIN_RULES = {
 }
 
 
-_HIGH_VALUE_DOMAINS = {"Payments", "Orders", "Inventory", "ERP Integrations"}
+HIGH_VALUE_DOMAINS = {"Payments", "Orders", "Inventory", "ERP Integrations"}
 
 
-_CAPABILITY_RULES = {
+CAPABILITY_RULES = {
     "Customer Registration": {"customer", "account", "registration", "register", "create"},
     "Order Processing": {"order", "checkout", "cart", "process"},
     "Payment Authorization": {"payment", "visa", "mastercard", "stripe", "paypal", "authorize"},
@@ -61,7 +61,7 @@ _CAPABILITY_RULES = {
 }
 
 
-_CAPABILITY_DOMAINS = {
+CAPABILITY_DOMAINS = {
     "Customer Registration": {"Customer Experience"},
     "Order Processing": {"Orders"},
     "Payment Authorization": {"Payments"},

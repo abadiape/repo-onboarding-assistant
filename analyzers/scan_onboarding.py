@@ -12,7 +12,7 @@ from analyzers.constants import (
     README_SUMMARY_READ_LIMIT,
     TOP_K_SMALL,
 )
-from analyzers.scan_io import _read_text
+from analyzers.scan_io import read_text_cached
 
 IMPORTANT_FILENAMES = {
     "README.md", "README.rst", "README.txt", "README",
@@ -53,7 +53,7 @@ SETUP_GUIDE_FILENAMES = {
 }
 
 
-def _detect_patterns(
+def detect_patterns(
     files_by_name: dict[str, list[Path]], ci_cd_files: list[str]
 ) -> list[str]:
     patterns: list[str] = []
@@ -79,7 +79,7 @@ def _detect_patterns(
     return patterns
 
 
-def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) -> str:
+def extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) -> str:
     candidates = [
         path for path in files_by_name.get("README.md", [])
         if path.parent == root
@@ -88,7 +88,7 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
         return ""
 
     lines: list[str] = []
-    for line in _read_text(candidates[0], limit=README_SUMMARY_READ_LIMIT).splitlines():
+    for line in read_text_cached(candidates[0], limit=README_SUMMARY_READ_LIMIT).splitlines():
         stripped = line.strip()
         if not stripped:
             if lines:
@@ -119,7 +119,7 @@ def _extract_readme_summary(root: Path, files_by_name: dict[str, list[Path]]) ->
     return " ".join(lines)[:README_SUMMARY_CHARS]
 
 
-def _collect_ci_cd_files(
+def collect_ci_cd_files(
     root: Path, files_by_name: dict[str, list[Path]]
 ) -> list[str]:
     found: list[str] = []
@@ -149,12 +149,12 @@ def _collect_ci_cd_files(
     return sorted(set(found))
 
 
-def _collect_ci_commands(root: Path, ci_cd_files: list[str]) -> list[dict[str, str]]:
+def collect_ci_commands(root: Path, ci_cd_files: list[str]) -> list[dict[str, str]]:
     commands: list[dict[str, str]] = []
     for relative in ci_cd_files:
         if Path(relative).suffix.lower() not in {".yml", ".yaml"}:
             continue
-        for line in _read_text(root / relative).splitlines():
+        for line in read_text_cached(root / relative).splitlines():
             stripped = line.strip()
             if not stripped.startswith("- run:"):
                 continue
@@ -164,7 +164,7 @@ def _collect_ci_commands(root: Path, ci_cd_files: list[str]) -> list[dict[str, s
     return commands
 
 
-def _collect_important_files(root: Path, files_by_name: dict[str, list[Path]]) -> list[str]:
+def collect_important_files(root: Path, files_by_name: dict[str, list[Path]]) -> list[str]:
     important: list[str] = []
     for name, paths in files_by_name.items():
         if name in IMPORTANT_FILENAMES:
@@ -186,7 +186,7 @@ def _collect_important_files(root: Path, files_by_name: dict[str, list[Path]]) -
     return important[:IMPORTANT_FILES_LIMIT]
 
 
-def _collect_onboarding_docs(
+def collect_onboarding_docs(
     root: Path, files_by_name: dict[str, list[Path]]
 ) -> tuple[list[str], list[str]]:
     docs: set[str] = set()
@@ -237,7 +237,7 @@ def _clean_heading(heading: str) -> str:
     return heading
 
 
-def _extract_documented_setup_commands(
+def extract_documented_setup_commands(
     root: Path, docs: list[str]
 ) -> list[dict[str, str]]:
     """Collect shell commands from relevant Markdown code blocks; never execute them."""
@@ -252,7 +252,7 @@ def _extract_documented_setup_commands(
     for relative in docs:
         path = root / relative
         is_setup_guide = path.name.lower() in SETUP_GUIDE_FILENAMES
-        text = _read_text(path)
+        text = read_text_cached(path)
         heading = ""
         fence_language = ""
         in_fence = False
@@ -294,7 +294,7 @@ def _extract_documented_setup_commands(
     return commands
 
 
-def _collect_entry_points(root: Path, files_by_name: dict[str, list[Path]]) -> list[str]:
+def collect_entry_points(root: Path, files_by_name: dict[str, list[Path]]) -> list[str]:
     candidates = [
         "manage.py", "app.py", "main.py", "run.py", "wsgi.py", "asgi.py",
         "artisan", "index.js", "index.ts", "main.ts", "server.ts", "app.ts",

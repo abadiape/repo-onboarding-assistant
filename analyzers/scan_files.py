@@ -32,7 +32,7 @@ EXTENSION_TO_LANGUAGE = {
 }
 
 
-def _collect_directories(root: Path) -> list[str]:
+def collect_directories(root: Path) -> list[str]:
     directories: list[str] = []
     stack = [root]
     while stack:
@@ -54,7 +54,7 @@ def _collect_directories(root: Path) -> list[str]:
     return sorted(directories)
 
 
-def _collect_repository_files(
+def collect_repository_files(
     root: Path,
     files_by_name: dict[str, list[Path]],
     ci_cd_files: list[str],
@@ -90,7 +90,7 @@ def _collect_repository_files(
     return records
 
 
-def _iter_project_files(
+def iter_project_files(
     root: Path, skipped_symlinks: list[Path] | None = None
 ) -> Iterator[Path]:
     """Yield files under root, pruning ignored directories."""
