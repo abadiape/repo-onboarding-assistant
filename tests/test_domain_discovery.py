@@ -31,7 +31,7 @@ def test_nested_magento_modules_are_discovered_and_ranked(tmp_path):
     for child in ("Controller", "Service"):
         (repo / "src/app/code/Company/Core/Api" / child).mkdir(parents=True)
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
 
     discovery = json.loads((out / "domain_map.json").read_text(encoding="utf-8"))
     modules = {item["path"]: item for item in discovery["custom_modules"]}
@@ -119,7 +119,7 @@ def test_domain_discovery_outputs_and_business_first_learning_path(tmp_path):
         (module_dir / "module.xml").write_text("<config/>", encoding="utf-8")
 
     out = tmp_path / "generated"
-    result = run_onboarding(repo, out)
+    result = run_onboarding(repo, out, allow_outside=True)
 
     domain_map = json.loads((out / "domain_map.json").read_text(encoding="utf-8"))
     domains = {item["name"]: item for item in domain_map["domains"]}

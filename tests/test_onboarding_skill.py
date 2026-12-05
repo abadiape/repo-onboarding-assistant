@@ -100,7 +100,7 @@ def test_artifact_explorer_uses_registered_descriptions(tmp_path):
     repo.mkdir()
     (repo / "README.md").write_text("# Tool\n\nA developer tool for repository analysis.\n")
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
 
     hub = json.loads((out / "knowledge_hub.json").read_text())
     manifest = json.loads((out / "manifest.json").read_text())
@@ -136,7 +136,7 @@ def test_readme_feature_claims_include_source_leads_and_unverified_statements(tm
         encoding="utf-8",
     )
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     items = hub["readme_features"]["items"]
     assert [item["title"] for item in items] == ["Orders", "Cloud Native", "Global by design"]
@@ -182,7 +182,7 @@ def test_missing_or_unmatched_readme_does_not_add_feature_guidance(tmp_path, poo
             "# Example\n\n## Features\n- **Miracles**: Unlimited magic.\n", encoding="utf-8",
         )
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     html = (out / "knowledge_hub.html").read_text()
     assert 'id="readme-features"' not in html
@@ -199,7 +199,7 @@ def test_optional_qdrant_appears_in_onboarding_without_implying_deployment(tmp_p
         encoding="utf-8",
     )
     out = tmp_path / "output"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     architecture = json.loads((out / "architecture_map.json").read_text())
     hub = json.loads((out / "knowledge_hub.json").read_text())
     optional = architecture["optional_integrations"]
@@ -244,7 +244,7 @@ def test_magento_api_inventory_in_generated_hub(tmp_path):
         '<routes><route url="/vendor" method="GET"/></routes>', encoding="utf-8",
     )
     out = tmp_path / "output"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     inventory = hub["api_inventory"]
     assert len(inventory["endpoints"]) == 2
@@ -289,7 +289,7 @@ def test_magento_dependency_overview_reports_platform_database_requirement(tmp_p
     (tmp_path / "index.php").write_text("<?php\n", encoding="utf-8")
     output = tmp_path / "output"
 
-    run_onboarding(tmp_path, output)
+    run_onboarding(tmp_path, output, allow_outside=True)
 
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     stores = hub["architecture"]["dependency_overview"]["data_stores"]
@@ -338,7 +338,7 @@ def test_openapi_and_swagger_inventory_in_generated_hub(tmp_path):
     }), encoding="utf-8")
 
     out = tmp_path / "output"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     inventory = hub["api_inventory"]
     endpoints = inventory["endpoints"]
@@ -373,7 +373,7 @@ def test_cli_entrypoint_after_reorganization(tmp_path, module):
     ]
 
     completed = subprocess.run(
-        [sys.executable, *entrypoint, str(repo), "-o", str(out)],
+        [sys.executable, *entrypoint, str(repo), "-o", str(out), "--allow-outside"],
         cwd=root if module else tmp_path,
         env={**os.environ, "PYTHONPATH": str(root)},
         capture_output=True,
@@ -411,7 +411,7 @@ def test_run_onboarding_end_to_end(tmp_path):
     (repo / "src" / "index.ts").write_text("console.log(1)\n", encoding="utf-8")
 
     out = tmp_path / "outputs"
-    result = run_onboarding(repo, out)
+    result = run_onboarding(repo, out, allow_outside=True)
 
     assert result.summary == "Repository onboarding analysis completed"
     expected_artifacts = (
@@ -566,7 +566,7 @@ def test_fusion_artifacts_are_reproducible_for_a_repository(tmp_path):
     )
     outputs = [tmp_path / "first", tmp_path / "second"]
     for output in outputs:
-        run_onboarding(repo, output)
+        run_onboarding(repo, output, allow_outside=True)
     first = (outputs[0] / "architectural_findings.json").read_text(encoding="utf-8")
     assert first == (outputs[1] / "architectural_findings.json").read_text(encoding="utf-8")
     findings = json.loads(first)
@@ -611,7 +611,7 @@ def test_onboarding_writes_discovered_relationships_to_artifacts(tmp_path):
         "class OrderService:\n    pass\n", encoding="utf-8"
     )
     out = tmp_path / "generated"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
 
     architecture = json.loads((out / "architecture_map.json").read_text(encoding="utf-8"))
     controller = next(item for item in architecture["components"] if item["name"] == "Controllers")
@@ -672,7 +672,7 @@ def test_large_framework_repository_aggregates_and_supports_module_drilldown(tmp
     (generated / "HugeService.php").write_text("<?php class HugeService {}", encoding="utf-8")
 
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     repository = json.loads((out / "repository_map.json").read_text(encoding="utf-8"))
     architecture = json.loads((out / "architecture_map.json").read_text(encoding="utf-8"))
     assert "Magento" in repository["frameworks"]
@@ -707,7 +707,7 @@ def test_large_framework_repository_aggregates_and_supports_module_drilldown(tmp
     assert dashboard.index('id="summary"') < dashboard.index('id="dependencies"')
     assert not (out / "module_graph.mmd").exists()
 
-    run_onboarding(repo, out, module_graph="app/code/Company/Module00")
+    run_onboarding(repo, out, module_graph="app/code/Company/Module00", allow_outside=True)
     module = (out / "module_graph.mmd").read_text(encoding="utf-8")
     assert "Module00" in module and "Controllers" in module and "Services" in module
     assert "Module01" not in module
@@ -716,7 +716,7 @@ def test_large_framework_repository_aggregates_and_supports_module_drilldown(tmp
     html = (out / "knowledge_hub.html").read_text(encoding="utf-8")
     assert "<td>Optional diagram focused on the selected module or area.</td>" in html
     with pytest.raises(ValueError, match="Unknown module"):
-        run_onboarding(repo, tmp_path / "invalid", module_graph="vendor/noisy/package")
+        run_onboarding(repo, tmp_path / "invalid", module_graph="vendor/noisy/package", allow_outside=True)
 
 
 def test_monorepo_areas_and_scoped_lockfile_packages_are_distinct(tmp_path):
@@ -738,7 +738,7 @@ def test_monorepo_areas_and_scoped_lockfile_packages_are_distinct(tmp_path):
         },
     }), encoding="utf-8")
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     architecture = json.loads((out / "architecture_map.json").read_text(encoding="utf-8"))
     relevance = architecture["repository_relevance"]
     assert {area["name"] for area in relevance["areas"] if area["kind"] == "workspace module"} == {"checkout", "catalog", "billing"}

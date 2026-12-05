@@ -389,7 +389,7 @@ def test_framework_payload_ui_and_architecture_remain_bounded(tmp_path):
     )
 
     output = tmp_path / "output"
-    run_onboarding(FIXTURE, output)
+    run_onboarding(FIXTURE, output, allow_outside=True)
     knowledge = (output / "repository_knowledge.json").read_bytes()
     artifact = json.loads(knowledge)
     assert json.loads((output / "repository_symbols.json").read_text()) == {"symbols": artifact["symbols"]}
@@ -445,7 +445,7 @@ def test_dependency_signal_does_not_invent_framework_relationships(tmp_path):
     assert model.framework_resolution["frameworks"]["fastapi"]["detection_signals"] == ["dependencies"]
     assert model.framework_resolution["frameworks"]["fastapi"]["relationship_count"] == 0
     output = tmp_path / "output"
-    run_onboarding(tmp_path, output)
+    run_onboarding(tmp_path, output, allow_outside=True)
     html = (output / "knowledge_hub.html").read_text(encoding="utf-8")
     assert "Framework signals were detected, but no supported declarations were found." in html
 
@@ -453,7 +453,7 @@ def test_dependency_signal_does_not_invent_framework_relationships(tmp_path):
     empty_root.mkdir()
     (empty_root / "plain.py").write_text("value = 1\n", encoding="utf-8")
     empty_output = tmp_path / "empty-output"
-    run_onboarding(empty_root, empty_output)
+    run_onboarding(empty_root, empty_output, allow_outside=True)
     empty_html = (empty_output / "knowledge_hub.html").read_text(encoding="utf-8")
     assert "No supported framework or registration conventions were detected." in empty_html
 
@@ -481,7 +481,7 @@ def test_php_framework_groups_exclude_test_manifests_and_show_detected_framework
     assert "symfony" not in model.framework_resolution["frameworks"]
 
     output = tmp_path / "output"
-    run_onboarding(tmp_path, output)
+    run_onboarding(tmp_path, output, allow_outside=True)
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     assert hub["framework_relationships"]["frameworks"]["magento"]["relationship_count"] == 0
     html = (output / "knowledge_hub.html").read_text(encoding="utf-8")

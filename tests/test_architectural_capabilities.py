@@ -186,7 +186,7 @@ def test_onboarding_writes_capability_artifact_and_renders_hub(tmp_path):
         encoding="utf-8",
     )
     out = tmp_path / "output"
-    result = run_onboarding(repo, out)
+    result = run_onboarding(repo, out, allow_outside=True)
     artifact_names = {artifact.name for artifact in result.artifacts}
     assert "architectural_capabilities.json" in artifact_names
     assert "architectural_workflows.json" in artifact_names
@@ -209,7 +209,7 @@ def test_onboarding_writes_capability_artifact_and_renders_hub(tmp_path):
 
     original = capabilities_path.read_bytes()
     original_workflows = workflows_path.read_bytes()
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     assert capabilities_path.read_bytes() == original
     assert workflows_path.read_bytes() == original_workflows
 
@@ -230,7 +230,7 @@ def test_fastapi_app_surfaces_routes_without_claiming_an_analysis_capability(tmp
         encoding="utf-8",
     )
     out = tmp_path / "output"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     capabilities = json.loads((out / "architectural_capabilities.json").read_text(encoding="utf-8"))
     assert not any(item["name"] == "Framework Detection" for item in capabilities)
     assert json.loads((out / "architectural_workflows.json").read_text(encoding="utf-8")) == []

@@ -58,7 +58,7 @@ def test_django_field_references_are_separate_from_call_paths(tmp_path):
         encoding="utf-8",
     )
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     model = scan_repository(repo)
     names = {symbol.qualified_name: symbol.id for symbol in model.symbols}
     references = json.loads((out / "model_relationships.json").read_text())["relationships"]

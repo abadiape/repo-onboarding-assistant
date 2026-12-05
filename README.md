@@ -108,7 +108,10 @@ To generate a diagram for a detected repository-relative area, use
 Use `--max-cache-mb <n>` to set the per-scan text-cache limit (default: 50 MiB),
 or `--minimal` to write only `summary.md`, `architecture_map.json`,
 `domain_map.json`, `knowledge_hub.json`, `knowledge_hub.html`, and
-`manifest.json`.
+`manifest.json`. Output paths must resolve under the current working directory
+unless `--allow-outside` is provided. Generated Markdown, HTML, and JSON
+artifacts are scanned for common credential formats; the manifest records the
+number of redactions.
 
 The command runs as a standalone skill using the
 [LLM Harness Lite Artifact API](https://github.com/abadiape/llm-harness-lite)

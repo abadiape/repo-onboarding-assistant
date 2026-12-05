@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from analyzers.safe_io import safe_read_bytes
+from analyzers.safe_io import safe_join, safe_read_bytes
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +57,23 @@ def get_active_context() -> ScanContext | None:
     return _ACTIVE_CONTEXT.get()
 
 
+def _safe_scan_path(path: Path, context: ScanContext) -> Path | None:
+    try:
+        root = context.root.resolve()
+        candidate = path if path.is_absolute() else root / path
+        relative = candidate.relative_to(root)
+    except ValueError:
+        logger.debug("Rejected path outside scan root %s: %s", context.root, path)
+        return None
+    except (OSError, RuntimeError) as exc:
+        logger.debug("Could not resolve path under scan root %s: %s", path, exc)
+        return None
+    safe_path = safe_join(root, relative.as_posix())
+    if safe_path is None:
+        logger.debug("Rejected unsafe path under scan root %s: %s", root, path)
+    return safe_path
+
+
 def _cache_content(
     context: ScanContext, path: Path, data: bytes, *, complete: bool
 ) -> None:
@@ -87,17 +104,22 @@ def _load_bounded_bytes(
 ) -> bytes | None:
     if limit < 0:
         return None
+    cache_path = path
     if context is not None:
-        cached = context.text_cache.get(path)
+        safe_path = _safe_scan_path(path, context)
+        if safe_path is None:
+            return None
+        cache_path = safe_path
+        cached = context.text_cache.get(cache_path)
         if cached is not None and (cached.complete or len(cached.data) >= limit):
-            context.text_cache.move_to_end(path)
+            context.text_cache.move_to_end(cache_path)
             return cached.data[:limit]
     logger.debug("Cache miss, reading %s", path)
-    data = safe_read_bytes(path, limit)
+    data = safe_read_bytes(cache_path, limit)
     if data is None:
         return None
     if context is not None:
-        _cache_content(context, path, data, complete=len(data) < limit)
+        _cache_content(context, cache_path, data, complete=len(data) < limit)
     return data
 
 

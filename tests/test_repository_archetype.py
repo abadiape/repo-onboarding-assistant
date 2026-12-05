@@ -47,7 +47,7 @@ def test_readme_archetype_evidence_includes_complete_matching_sentence(tmp_path)
         encoding="utf-8",
     )
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     sentence = "Repository Onboarding Assistant is a repository intelligence and onboarding platform."
     assert f"README summary: {sentence}" in hub["repository_archetype"]["evidence"]
@@ -71,7 +71,7 @@ def test_markdown_badge_reference_definitions_do_not_leak_into_guide_or_architec
         encoding="utf-8",
     )
     output = tmp_path / "output"
-    run_onboarding(repo, output)
+    run_onboarding(repo, output, allow_outside=True)
 
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     purpose = hub["onboarding_experience"]["repository_overview"]["purpose"]
@@ -92,7 +92,7 @@ def test_rst_link_in_readme_purpose_is_readable_in_guide_and_architecture(tmp_pa
         encoding="utf-8",
     )
     output = tmp_path / "output"
-    run_onboarding(repo, output)
+    run_onboarding(repo, output, allow_outside=True)
 
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     purpose = "Full code accompanying Django contact form tutorial."
@@ -169,7 +169,7 @@ def test_technical_hub_does_not_infer_commerce_from_incidental_terms(tmp_path):
     (repo / "src" / "client" / "api.py").write_text("", encoding="utf-8")
     (repo / "src" / "client" / "adapters.py").write_text("", encoding="utf-8")
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     domain_map = json.loads((out / "domain_map.json").read_text())
     assert hub["repository_archetype"]["archetype"] == "library"
@@ -196,7 +196,7 @@ def test_skill_topics_can_be_supported_by_documentation(tmp_path):
     (repo / "README.md").write_text("# Agent\n\nAn AI agent platform.\n", encoding="utf-8")
     (repo / "docs" / "guide.md").write_text("Skills generate artifacts.\n", encoding="utf-8")
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     topics = {item["title"]: item["evidence"] for item in hub["technical_topics"]}
     assert "docs/guide.md:1" in topics["Skills"]
@@ -238,7 +238,7 @@ def test_agent_hub_uses_public_api_and_only_documented_optional_retrieval(tmp_pa
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
     out = tmp_path / "generated"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text())
     architecture = json.loads((out / "architecture_map.json").read_text())
     assert "src/harness/__init__.py" in architecture["public_api_entry_points"]
@@ -273,7 +273,7 @@ def test_public_package_api_is_recommended_even_with_cli_entrypoint(tmp_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content, encoding="utf-8")
     out = tmp_path / "generated"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     architecture = json.loads((out / "architecture_map.json").read_text())
     hub = json.loads((out / "knowledge_hub.json").read_text())
     assert "cli.py" in architecture["entry_points"]
@@ -307,7 +307,7 @@ def test_small_api_plan_uses_routes_and_local_imports_without_five_day_padding(t
         encoding="utf-8",
     )
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
     assert hub["repository_archetype"]["archetype"] == "unknown"
     plan = hub["learning_path"]
@@ -361,7 +361,7 @@ def test_route_facts_reach_onboarding_and_knowledge_hub(
     for path, content in files.items():
         (repo / path).write_text(content, encoding="utf-8")
     out = tmp_path / "out"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
 
     hub = json.loads((out / "knowledge_hub.json").read_text(encoding="utf-8"))
     entry = next(item for item in hub["architecture"]["entry_points"]

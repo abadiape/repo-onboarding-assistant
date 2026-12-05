@@ -52,7 +52,7 @@ def test_express_routes_router_prefixes_and_bootstrap_are_discovered(tmp_path):
     )
 
     output = tmp_path / "express-output"
-    run_onboarding(repo, output)
+    run_onboarding(repo, output, allow_outside=True)
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     assert any(
         item.get("route") == "/api/users" and item["symbol"].endswith("listUsers")
@@ -80,7 +80,7 @@ def test_express_dependency_is_visible_without_inventing_relationships(tmp_path)
     assert summary["relationship_count"] == 0
 
     output = tmp_path / "output"
-    run_onboarding(tmp_path, output)
+    run_onboarding(tmp_path, output, allow_outside=True)
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     group = hub["framework_relationships"]["frameworks"]["express"]
     assert group["relationship_count"] == 0
@@ -138,7 +138,7 @@ def test_javascript_express_routes_resolve_local_esm_router_mounts(tmp_path):
     assert "javascript-express-static-v1" in summary["resolver_ids"]
 
     output = tmp_path / "javascript-express-output"
-    run_onboarding(repo, output)
+    run_onboarding(repo, output, allow_outside=True)
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     assert any(
         item.get("route") == "/api/v1/emojis"
@@ -175,7 +175,7 @@ def test_nest_modules_controllers_providers_and_routes_reach_onboarding_and_hub(
     assert route_relationship.evidence[0].detector == "typescript-nestjs-decorator-v1"
 
     output = tmp_path / "output"
-    run_onboarding(repo, output)
+    run_onboarding(repo, output, allow_outside=True)
     hub = json.loads((output / "knowledge_hub.json").read_text(encoding="utf-8"))
     entries = hub["architecture"]["entry_points"]
     routes = {

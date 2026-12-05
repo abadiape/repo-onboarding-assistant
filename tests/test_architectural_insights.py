@@ -227,7 +227,7 @@ def test_end_to_end_architectural_artifacts_story_and_hub(tmp_path):
         ),
     })
     out = tmp_path / "out"
-    result = run_onboarding(repo, out)
+    result = run_onboarding(repo, out, allow_outside=True)
 
     expected = {
         "entry_points.json", "architectural_hotspots.json", "execution_flows.json",
@@ -263,7 +263,7 @@ def test_end_to_end_architectural_artifacts_story_and_hub(tmp_path):
     assert html.index("<h2>Architectural Flows</h2>") < html.index("<h2>Main Execution Flows</h2>")
     assert "Representative path:" in html
     artifact = (out / "architectural_flows.json").read_bytes()
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     assert (out / "architectural_flows.json").read_bytes() == artifact
     assert "Architectural Overview" in (out / "repository_story.md").read_text()
     assert "checkout_service" in (out / "call_flow_report.md").read_text()

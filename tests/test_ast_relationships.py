@@ -130,7 +130,7 @@ def test_artifact_architecture_and_hub_use_relationship_evidence(tmp_path):
         for flow in architecture.execution_flows for path in flow["paths"] for kind in path["relationship_types"]
     )
     out = tmp_path / "output"
-    run_onboarding(repo, out)
+    run_onboarding(repo, out, allow_outside=True)
     knowledge = (out / "repository_knowledge.json").read_bytes()
     artifact = json.loads(knowledge)
     symbol_file = out / "repository_symbols.json"
