@@ -13,6 +13,7 @@ from analyzers.architecture_components import (
 )
 from analyzers.architecture_concepts import detect_framework, framework_key, classify_system_type
 from analyzers.architecture_evidence import (
+    EvidenceStore,
     normalized_parts,
     public_imports,
     read_model_sources,
@@ -70,8 +71,13 @@ def extract_architecture(model: RepositoryModel) -> ArchitectureModel:
     """Discover architectural concepts and relationships from a RepositoryModel."""
     relevance = analyze_relevance(model)
     model = relevant_model(model)
-    source_text = read_model_sources(model)
-    relationship_sources = read_relationship_sources(model)
+    evidence_store = (
+        EvidenceStore(Path(model.root_path).resolve()) if model.root_path else None
+    )
+    source_text = read_model_sources(model, evidence_store=evidence_store)
+    relationship_sources = read_relationship_sources(
+        model, evidence_store=evidence_store
+    )
     runtime_entry_points = find_entry_points(model, source_text)
     entry_points = find_entry_points(model, source_text, relationship_sources)
     framework = framework_key(model)

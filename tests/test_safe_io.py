@@ -3,6 +3,7 @@ import pytest
 from analyzers import openapi_inventory, repository_scan
 from analyzers.repository_scan import scan_repository
 from analyzers.safe_io import safe_join, safe_read_bytes, safe_read_text
+from analyzers.scan_io import read_text_cached
 from analyzers.scan_files import iter_project_files
 
 
@@ -32,6 +33,22 @@ def test_safe_read_text_rejects_invalid_utf8(tmp_path):
     path.write_bytes(b"\xff")
 
     assert safe_read_text(path, 10) is None
+
+
+def test_read_text_cached_reads_only_the_requested_bytes(tmp_path, monkeypatch):
+    path = tmp_path / "large.txt"
+    path.write_text("abcdefghij", encoding="utf-8")
+    requested_limits = []
+    read_bytes = safe_read_bytes
+
+    def tracking_read(path, limit):
+        requested_limits.append(limit)
+        return read_bytes(path, limit)
+
+    monkeypatch.setattr("analyzers.scan_io.safe_read_bytes", tracking_read)
+
+    assert read_text_cached(path, limit=4) == "abcd"
+    assert requested_limits == [4]
 
 
 def test_project_file_iteration_skips_symlink_files(tmp_path):

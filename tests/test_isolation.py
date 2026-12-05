@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -11,7 +12,8 @@ from skills.onboarding_skill import analyze_phase, render_phase, run_onboarding,
 FIXTURE = Path(__file__).parent / "fixtures" / "framework_repo"
 
 
-def test_scan_context_stops_caching_over_budget(tmp_path):
+def test_scan_context_evicts_old_entries_to_stay_within_budget(tmp_path, caplog):
+    caplog.set_level(logging.DEBUG, logger="analyzers.scan_io")
     first, second = tmp_path / "a.txt", tmp_path / "b.txt"
     first.write_text("12345", encoding="utf-8")
     second.write_text("67890", encoding="utf-8")
@@ -19,12 +21,18 @@ def test_scan_context_stops_caching_over_budget(tmp_path):
 
     assert read_text_cached(first, context=context) == "12345"
     assert read_text_cached(second, context=context) == "67890"
-    assert set(context.text_cache) == {first}
+    assert set(context.text_cache) == {second}
     assert context.cached_bytes == 5
+    assert "Evicting cached file" in caplog.text
 
     first.write_text("changed", encoding="utf-8")
-    assert read_text_cached(first, context=context) == "12345"  # served from cache
+    assert read_text_cached(first, context=context) == "changed"
     assert read_text_cached(second, context=context) == "67890"
+    assert context.cached_bytes <= 7
+
+
+def test_scan_context_defaults_to_50_mib_cache(tmp_path):
+    assert ScanContext(root=tmp_path).max_cache_bytes == 50 * 1024 * 1024
 
 
 def test_sequential_scans_with_different_roots_do_not_share_cache(tmp_path):

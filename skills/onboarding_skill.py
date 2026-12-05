@@ -42,6 +42,7 @@ from analyzers.onboarding_analyzer import (
 )
 from analyzers.repository_archetype import analyze_repository_archetype
 from analyzers.repository_scan import scan_repository
+from analyzers.scan_io import DEFAULT_CACHE_MB
 from artifacts.knowledge_hub import render_knowledge_hub_html
 from skills.renderers import Analysis, RENDERERS
 from models.models import RepositoryModel
@@ -64,6 +65,9 @@ from skills.artifact_registry import (
 from skills.artifact_registry import (
     register_artifacts,
 )
+from skills.artifact_registry import (
+    register_minimal_artifacts,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +88,15 @@ class AnalysisResult(NamedTuple):
     top_capability_names: list[str]
 
 
-def scan_phase(repo_path: str | Path) -> RepositoryModel:
+def scan_phase(
+    repo_path: str | Path, *, max_cache_mb: int = DEFAULT_CACHE_MB
+) -> RepositoryModel:
     """Scan the repository into its normalized model."""
-    return scan_repository(repo_path)
+    if max_cache_mb < 0:
+        raise ValueError("max_cache_mb must be non-negative")
+    return scan_repository(
+        repo_path, max_cache_bytes=max_cache_mb * 1024 * 1024
+    )
 
 
 def analyze_phase(model: RepositoryModel) -> AnalysisResult:
@@ -173,10 +183,37 @@ def _write_artifact(path: Path, content: Any) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def write_phase(out: Path, rendered: dict[str, Any]) -> ArtifactRegistry:
+def write_phase(
+    out: Path, rendered: dict[str, Any], *, minimal: bool = False
+) -> ArtifactRegistry:
     """Write rendered artifacts to out and return the artifact registry."""
     out.mkdir(parents=True, exist_ok=True)
+    if minimal:
+        minimal_names = {
+            "summary.md",
+            "architecture_map.json",
+            "domain_map.json",
+            "knowledge_hub.json",
+        }
+        for name in set(rendered) | {"module_graph.mmd"}:
+            if name in minimal_names:
+                continue
+            stale_path = out / name
+            if stale_path.is_file() or stale_path.is_symlink():
+                stale_path.unlink()
+        rendered = {
+            name: rendered[name]
+            for name in minimal_names
+            if name in rendered
+        }
     hub = rendered["knowledge_hub.json"]
+    if minimal:
+        hub["artifacts"] = [
+            "summary.md",
+            "architecture_map.json",
+            "domain_map.json",
+            "knowledge_hub.json",
+        ]
     diagram_paths: dict[str, Path] = {}
     for name, content in rendered.items():
         if name in {"knowledge_hub.json", "knowledge_hub.html", "manifest.json"}:
@@ -184,7 +221,11 @@ def write_phase(out: Path, rendered: dict[str, Any]) -> ArtifactRegistry:
         _write_artifact(out / name, content)
         if name.endswith(".mmd"):
             diagram_paths[name] = out / name
-    registry = register_artifacts(out, diagram_paths)
+    registry = (
+        register_minimal_artifacts(out)
+        if minimal
+        else register_artifacts(out, diagram_paths)
+    )
     hub["artifact_descriptions"] = {
         artifact.name: artifact.description for artifact in registry.list_artifacts()
     }
@@ -201,16 +242,21 @@ def write_phase(out: Path, rendered: dict[str, Any]) -> ArtifactRegistry:
 
 
 def run_onboarding(
-    repo_path: str | Path, output_dir: str | Path = "outputs", *, module_graph: str | None = None
+    repo_path: str | Path,
+    output_dir: str | Path = "outputs",
+    *,
+    module_graph: str | None = None,
+    minimal: bool = False,
+    max_cache_mb: int = DEFAULT_CACHE_MB,
 ) -> SkillResult:
     """Run the full onboarding skill and return a harness SkillResult."""
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    model = scan_phase(repo_path)
+    model = scan_phase(repo_path, max_cache_mb=max_cache_mb)
     analysis = analyze_phase(model)
     rendered = render_phase(model, analysis, module_graph=module_graph)
-    registry = write_phase(out, rendered)
+    registry = write_phase(out, rendered, minimal=minimal)
 
     result = SkillResult(
         summary="Repository onboarding analysis completed",
@@ -265,16 +311,28 @@ def main(argv: list[str] | None = None) -> int:
                         help="Directory for generated artifacts (default: outputs)")
     parser.add_argument("--module-graph", metavar="PATH",
                         help="Also generate a module graph for a detected repository-relative area")
+    parser.add_argument("--minimal", action="store_true",
+                        help="Write only summary, architecture/domain maps, and Knowledge Hub files")
+    parser.add_argument("--max-cache-mb", type=int, default=DEFAULT_CACHE_MB,
+                        help=f"Maximum scan text cache size in MiB (default: {DEFAULT_CACHE_MB})")
     verbosity = parser.add_mutually_exclusive_group()
     verbosity.add_argument("-q", "--quiet", action="store_true",
                            help="Suppress progress output; only errors are shown")
     verbosity.add_argument("-v", "--verbose", action="store_true",
                            help="Also show debug diagnostics on stderr")
     args = parser.parse_args(argv)
+    if args.max_cache_mb < 0:
+        parser.error("--max-cache-mb must be non-negative")
     configure_logging(quiet=args.quiet, verbose=args.verbose)
 
     try:
-        run_onboarding(args.repository, args.output_dir, module_graph=args.module_graph)
+        run_onboarding(
+            args.repository,
+            args.output_dir,
+            module_graph=args.module_graph,
+            minimal=args.minimal,
+            max_cache_mb=args.max_cache_mb,
+        )
     except (FileNotFoundError, NotADirectoryError, ValueError) as exc:
         logger.error("Error: %s", exc)
         return 2

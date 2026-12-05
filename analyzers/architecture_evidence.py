@@ -22,6 +22,43 @@ from models.models import RepositoryModel
 DOC_EXTENSIONS = {".md", ".rst", ".txt"}
 
 
+class EvidenceStore:
+    """Cache architecture evidence under one byte budget for a scan."""
+
+    def __init__(
+        self, root: Path, max_total_bytes: int = SOURCE_SCAN_TOTAL_BYTES
+    ) -> None:
+        self.root = root
+        self.max_total_bytes = max_total_bytes
+        self.bytes_read = 0
+        self._contents: dict[str, bytes] = {}
+
+    @property
+    def remaining_bytes(self) -> int:
+        return max(0, self.max_total_bytes - self.bytes_read)
+
+    def contains(self, relative_path: str) -> bool:
+        return relative_path in self._contents
+
+    def read(self, relative_path: str, limit: int) -> bytes | None:
+        if limit < 0:
+            return None
+        if relative_path in self._contents:
+            return self._contents[relative_path][:limit]
+        read_limit = min(limit, self.remaining_bytes)
+        if read_limit <= 0:
+            return None
+        path = safe_join(self.root, relative_path)
+        if path is None:
+            return None
+        content = safe_read_bytes(path, read_limit)
+        if content is None:
+            return None
+        self._contents[relative_path] = content
+        self.bytes_read += len(content)
+        return content
+
+
 _CONFIG_EXTENSIONS = {
     ".conf", ".ini", ".json", ".properties", ".toml", ".xml", ".yaml", ".yml",
 }
@@ -94,10 +131,13 @@ def source_code_lines(content: str) -> list[tuple[int, str]]:
     return code_lines
 
 
-def read_model_sources(model: RepositoryModel) -> str:
+def read_model_sources(
+    model: RepositoryModel, *, evidence_store: EvidenceStore | None = None
+) -> str:
     if not model.root_path:
         return ""
     root = Path(model.root_path).resolve()
+    store = evidence_store or EvidenceStore(root)
     selected: list[str] = []
     for file in model.files:
         relative_path = Path(file.path)
@@ -116,10 +156,7 @@ def read_model_sources(model: RepositoryModel) -> str:
             selected.append(relative_path.as_posix())
     texts: list[str] = []
     for relative in sorted(set(selected))[:EVIDENCE_MAX_FILES]:
-        path = safe_join(root, relative)
-        if path is None:
-            continue
-        content = safe_read_bytes(path, EVIDENCE_FILE_BYTES)
+        content = store.read(relative, EVIDENCE_FILE_BYTES)
         if content is None:
             continue
         texts.append(content.decode("utf-8", errors="replace"))
@@ -128,10 +165,13 @@ def read_model_sources(model: RepositoryModel) -> str:
     return "\n".join(texts)[:EVIDENCE_TOTAL_CHARS]
 
 
-def read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
+def read_relationship_sources(
+    model: RepositoryModel, *, evidence_store: EvidenceStore | None = None
+) -> dict[str, str]:
     if not model.root_path:
         return {}
     root = Path(model.root_path).resolve()
+    store = evidence_store or EvidenceStore(root)
     selected: list[str] = []
     for file in model.files:
         relative_path = Path(file.path)
@@ -181,25 +221,21 @@ def read_relationship_sources(model: RepositoryModel) -> dict[str, str]:
                 del groups[directory]
 
     contents: dict[str, str] = {}
-    total_bytes = 0
     candidates = ordered[:SOURCE_SCAN_MAX_CANDIDATES]
     for index, relative in enumerate(candidates):
-        if total_bytes >= SOURCE_SCAN_TOTAL_BYTES:
+        cached = store.contains(relative)
+        if not cached and store.remaining_bytes <= 0:
             break
-        remaining_bytes = SOURCE_SCAN_TOTAL_BYTES - total_bytes
-        read_path = safe_join(root, relative)
-        if read_path is None:
-            continue
-        read_limit = min(
+        remaining_bytes = store.remaining_bytes
+        read_limit = SOURCE_SCAN_FILE_BYTES if cached else min(
             SOURCE_SCAN_FILE_BYTES,
             remaining_bytes,
             max(1024, remaining_bytes // (len(candidates) - index)),
         )
-        data = safe_read_bytes(read_path, read_limit)
+        data = store.read(relative, read_limit)
         if data is None:
             continue
         contents[relative] = data.decode("utf-8", errors="replace")
-        total_bytes += len(data)
     return contents
 
 
